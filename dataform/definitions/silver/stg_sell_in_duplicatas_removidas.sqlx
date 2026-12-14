@@ -1,0 +1,22 @@
+-- Arquivo: definitions/silver/stg_sell_in_duplicatas_removidas.sqlx
+--
+-- O QUE FAZ: guarda as linhas de nota fiscal que foram TIRADAS de stg_sell_in por serem cópias.
+--
+-- POR QUE (erro encontrado): tirar as 18 duplicatas é correto, mas tirar em silêncio é perigoso: depois ninguém
+-- consegue provar o que sumiu nem quanto. A regra do projeto é "nunca descartar linha em silêncio". Esta tabela é
+-- a prova: tem que ter exatamente 18 linhas (medido nos CSVs). Se esse número subir numa
+-- carga futura, é sinal de problema na extração do SAP.
+--
+-- EXEMPLO (real): a segunda cópia da nota 904091, item 1 está aqui, com ordem_na_chave = 2. A primeira cópia
+-- (ordem 1) fica em stg_sell_in. Entrada 8.806 = 8.788 (stg_sell_in) + 18 (esta tabela).
+config {
+  type: "table",
+  schema: "vct_trusted"
+}
+
+SELECT *,  -- todas as colunas originais (texto) + ordem_na_chave (2, 3...) para saber qual cópia é
+  -- quando o dado entrou no BigQuery: data de criação da tabela sh_sell_in_sap em vct_raw
+  (SELECT creation_time FROM vct_raw.INFORMATION_SCHEMA.TABLES WHERE table_name = 'sh_sell_in_sap') AS data_ingestao,
+  CURRENT_TIMESTAMP() AS data_processamento  -- quando ESTA tabela foi gerada
+FROM ${ref("stg_sell_in_numerada")}
+WHERE ordem_na_chave > 1  -- só as cópias; a linha "original" (ordem 1) fica em stg_sell_in

@@ -1,0 +1,281 @@
+{
+  "_comentario": [
+    "Gerado dos CSVs do case com as mesmas regras da camada silver (marca padronizada; de-para válido).",
+    "Serve para o assistente achar o valor EXATO (grafia, código) sem adivinhar. Dado fictício.",
+    "distribuidor_sk 0 = NÃO MAPEADO. MTX-512 aparece só no Épsilon (100128): o código também estava ligado ao Zeta (100135), ligação descartada."
+  ],
+  "regionais": [
+    "Centro-Oeste",
+    "MG",
+    "Nordeste",
+    "RJ/ES",
+    "SP",
+    "Sul",
+    "NÃO MAPEADO"
+  ],
+  "marcas": [
+    "Casillero del Diablo",
+    "Cono Sur Bicicleta",
+    "Diablo",
+    "Frontera",
+    "Gran Reserva",
+    "Marques de Casa Concha",
+    "Reservado",
+    "Trivento Reserve"
+  ],
+  "distribuidores": [
+    {
+      "distribuidor_sk": 0,
+      "nome": "NÃO MAPEADO",
+      "cod_cliente_sap": null,
+      "cod_distribuidor_mtrix": null,
+      "regional": "NÃO MAPEADO"
+    },
+    {
+      "distribuidor_sk": 1,
+      "nome": "Distribuidora Alfa Vinhos",
+      "cod_cliente_sap": "100100",
+      "cod_distribuidor_mtrix": "MTX-500",
+      "regional": "SP"
+    },
+    {
+      "distribuidor_sk": 2,
+      "nome": "Beta Bebidas Ltda",
+      "cod_cliente_sap": "100107",
+      "cod_distribuidor_mtrix": "MTX-503",
+      "regional": "SP"
+    },
+    {
+      "distribuidor_sk": 3,
+      "nome": "Gama Distribuição",
+      "cod_cliente_sap": "100114",
+      "cod_distribuidor_mtrix": "MTX-506",
+      "regional": "SP"
+    },
+    {
+      "distribuidor_sk": 4,
+      "nome": "Delta Comercial de Bebidas",
+      "cod_cliente_sap": "100121",
+      "cod_distribuidor_mtrix": "MTX-509",
+      "regional": "Sul"
+    },
+    {
+      "distribuidor_sk": 5,
+      "nome": "Épsilon Vinhos do Sul",
+      "cod_cliente_sap": "100128",
+      "cod_distribuidor_mtrix": "MTX-512",
+      "regional": "Sul"
+    },
+    {
+      "distribuidor_sk": 6,
+      "nome": "Zeta Atacadista",
+      "cod_cliente_sap": "100135",
+      "cod_distribuidor_mtrix": "MTX-515",
+      "regional": "RJ/ES"
+    },
+    {
+      "distribuidor_sk": 7,
+      "nome": "Eta Distribuidora",
+      "cod_cliente_sap": "100142",
+      "cod_distribuidor_mtrix": "MTX-518",
+      "regional": "RJ/ES"
+    },
+    {
+      "distribuidor_sk": 8,
+      "nome": "Teta Bebidas Nordeste",
+      "cod_cliente_sap": "100149",
+      "cod_distribuidor_mtrix": "MTX-521",
+      "regional": "Nordeste"
+    },
+    {
+      "distribuidor_sk": 9,
+      "nome": "Iota Comércio",
+      "cod_cliente_sap": "100156",
+      "cod_distribuidor_mtrix": "MTX-524",
+      "regional": "Nordeste"
+    },
+    {
+      "distribuidor_sk": 10,
+      "nome": "Kapa Distribuidora Centro-Oeste",
+      "cod_cliente_sap": "100163",
+      "cod_distribuidor_mtrix": "MTX-527",
+      "regional": "Centro-Oeste"
+    },
+    {
+      "distribuidor_sk": 11,
+      "nome": "Lambda Bebidas",
+      "cod_cliente_sap": "100170",
+      "cod_distribuidor_mtrix": "MTX-530",
+      "regional": "MG"
+    },
+    {
+      "distribuidor_sk": 12,
+      "nome": "Mi Distribuição Mineira",
+      "cod_cliente_sap": "100177",
+      "cod_distribuidor_mtrix": "MTX-533",
+      "regional": "MG"
+    }
+  ],
+  "produtos": [
+    {
+      "cod_material": "MAT3000",
+      "descricao": "CASILLERO DEL DIABLO CABERNET SAUVIGNON 750ML CX12",
+      "marca": "Casillero del Diablo",
+      "cepa": "Cabernet Sauvignon",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3011",
+      "descricao": "CASILLERO DEL DIABLO MERLOT 750ML CX12",
+      "marca": "Casillero del Diablo",
+      "cepa": "Merlot",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3022",
+      "descricao": "CASILLERO DEL DIABLO CARMENERE 750ML CX12",
+      "marca": "Casillero del Diablo",
+      "cepa": "Carmenere",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3033",
+      "descricao": "CASILLERO DEL DIABLO SAUVIGNON BLANC 750ML CX12",
+      "marca": "Casillero del Diablo",
+      "cepa": "Sauvignon Blanc",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3044",
+      "descricao": "CASILLERO DEL DIABLO MALBEC 750ML CX12",
+      "marca": "Casillero del Diablo",
+      "cepa": "Malbec",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3055",
+      "descricao": "RESERVADO MALBEC 750ML CX12",
+      "marca": "Reservado",
+      "cepa": "Malbec",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3066",
+      "descricao": "RESERVADO CABERNET SAUVIGNON 750ML CX12",
+      "marca": "Reservado",
+      "cepa": "Cabernet Sauvignon",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3077",
+      "descricao": "RESERVADO SWEET ROSE 750ML CX12",
+      "marca": "Reservado",
+      "cepa": "Sweet Rose",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3088",
+      "descricao": "RESERVADO SWEET RED 750ML CX12",
+      "marca": "Reservado",
+      "cepa": "Sweet Red",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3099",
+      "descricao": "RESERVADO CABERNET SAUVIGNON 375ML CX12",
+      "marca": "Reservado",
+      "cepa": "Cabernet Sauvignon",
+      "volume_ml": 375,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3110",
+      "descricao": "DIABLO DARK RED 750ML CX6",
+      "marca": "Diablo",
+      "cepa": "Dark Red",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    },
+    {
+      "cod_material": "MAT3121",
+      "descricao": "DIABLO ROSÉ 750ML CX6",
+      "marca": "Diablo",
+      "cepa": "Rosé",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    },
+    {
+      "cod_material": "MAT3132",
+      "descricao": "MARQUES DE CASA CONCHA CABERNET SAUVIGNON 750ML CX6",
+      "marca": "Marques de Casa Concha",
+      "cepa": "Cabernet Sauvignon",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    },
+    {
+      "cod_material": "MAT3143",
+      "descricao": "MARQUES DE CASA CONCHA CARMENERE 750ML CX6",
+      "marca": "Marques de Casa Concha",
+      "cepa": "Carmenere",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    },
+    {
+      "cod_material": "MAT3154",
+      "descricao": "TRIVENTO RESERVE MALBEC 750ML CX6",
+      "marca": "Trivento Reserve",
+      "cepa": "Malbec",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    },
+    {
+      "cod_material": "MAT3165",
+      "descricao": "TRIVENTO RESERVE WHITE MALBEC 750ML CX6",
+      "marca": "Trivento Reserve",
+      "cepa": "White Malbec",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    },
+    {
+      "cod_material": "MAT3176",
+      "descricao": "FRONTERA CABERNET SAUVIGNON 750ML CX12",
+      "marca": "Frontera",
+      "cepa": "Cabernet Sauvignon",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3187",
+      "descricao": "FRONTERA MOSCATO 750ML CX12",
+      "marca": "Frontera",
+      "cepa": "Moscato",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 12
+    },
+    {
+      "cod_material": "MAT3198",
+      "descricao": "GRAN RESERVA CABERNET SAUVIGNON 750ML CX6",
+      "marca": "Gran Reserva",
+      "cepa": "Cabernet Sauvignon",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    },
+    {
+      "cod_material": "MAT3209",
+      "descricao": "CONO SUR BICICLETA PINOT NOIR 750ML CX6",
+      "marca": "Cono Sur Bicicleta",
+      "cepa": "Pinot Noir",
+      "volume_ml": 750,
+      "garrafas_por_caixa": 6
+    }
+  ]
+}

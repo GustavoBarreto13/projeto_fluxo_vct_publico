@@ -1,0 +1,99 @@
+-- Arquivo: definitions/analises/vw_consulta_c_crescimento_estoque_2026.sqlx
+--
+-- CONSULTA (c) DO CASE: onde o estoque mais cresceu em 2026.
+-- Pergunta de negócio: "Quem comprou mais do que vendeu e está acumulando estoque?"
+--
+-- O QUE FAZ: para cada distribuidor e marca, mostra DUAS visões do mesmo fenômeno e a diferença entre elas:
+--   fluxo     = sell-in - sell-out, de jan a set/2026 (o que entrou menos o que saiu)
+--   variação  = estoque de set/2026 - estoque de dez/2025 (o que o estoque realmente mostra)
+--   resíduo   = variação - fluxo (o que o fluxo NÃO explica; em teoria seria zero)
+-- e classifica do maior para o menor crescimento (coluna ranking).
+-- GRÃO: um DISTRIBUIDOR x uma MARCA  =>  chave distribuidor_sk + marca.
+--
+-- POR QUE (regra ainda A CONFIRMAR): olhar só uma visão engana. O fluxo ignora devoluções, mês que o distribuidor não reportou
+-- e produto sem cadastro; a variação depende de duas fotos de estoque. Se as duas visões batem, o número é confiável;
+-- se não batem, o RESÍDUO aponta onde investigar. Também por isso o resultado NÃO esconde o resíduo.
+--   (1) Sem estoque em dez/25 ou set/26 (distribuidor ou marca que não reportou): a variação fica VAZIA e a linha não entra no ranking
+--       (não se inventa estoque zero). A coluna observacao diz o motivo.
+--   (2) "NÃO MAPEADO" mistura o cliente 100999 (sell-in) com o MTX-599 (sell-out): são entidades diferentes, então a linha aparece
+--       mas fica fora do ranking.
+--
+-- EXEMPLO (real): Gama Distribuição, marca Reservado: estoque dez/25 = 800,667 e set/26 = 1.778,833 Cx9L  =>  variação = +978,167.
+-- Já o fluxo (sell-in - sell-out em jan-set) é -262,0  =>  resíduo = +1.240,167. Ou seja: o estoque subiu 978 Cx9L, mas as compras
+-- menos as vendas dizem que ele deveria ter caído 262. Esse tipo de linha é o que se leva para o negócio investigar.
+-- Valores esperados (MEDIDO nos CSVs): 103 linhas (89 com variação); soma do fluxo = -8.541; soma da variação = -8.535,458;
+-- soma do resíduo = -587,458; 1º do ranking = Gama Distribuição / Reservado (+978,167).
+--
+-- COMO AJUSTAR AO VIVO:
+--   "top 5"                 => SELECT * FROM <esta view> WHERE ranking <= 5 ORDER BY ranking
+--   "só a regional Sul"     => acrescente AND regional = 'Sul' (e o ranking se recalcula só entre elas se estiver no mesmo WHERE da CTE)
+--   "base em jun/26"        => troque em TRÊS pontos, para fluxo e variação cobrirem o MESMO período (jul a set):
+--                              (1) o limite inferior do WHERE: DATE '2025-12-01' => DATE '2026-06-01'
+--                              (2) a foto inicial: DATE '2025-12-01' => DATE '2026-06-01' (a coluna estoque_dez_2025_cx9l passa a guardar jun/26)
+--                              (3) o fluxo: AND mes <= 9  =>  AND mes BETWEEN 7 AND 9
+--                            Trocar só a data deixa o fluxo somando jan a set e a variação cobrindo jun a set: o resíduo perde o sentido.
+--   "só quem cresceu"       => WHERE variacao_estoque_cx9l > 0
+config {
+  type: "view",
+  schema: "vct_analytics",
+  assertions: {
+    uniqueKey: ["distribuidor_sk", "marca"],
+    nonNull: ["distribuidor_sk", "marca", "fluxo_cx9l"]
+  }
+}
+
+WITH por_grupo AS (
+  SELECT
+    distribuidor_sk,
+    marca,
+    -- FLUXO: só 2026, jan a set. COALESCE(x, 0) porque aqui, para somar, um lado vazio vale 0 (ex.: mês sem sell-in)
+    SUM(IF(ano = 2026 AND mes <= 9, COALESCE(sell_in_cx9l, 0) - COALESCE(sell_out_cx9l, 0), 0)) AS fluxo_cx9l,
+    -- ESTOQUE: uma foto de cada ponto. Sem NULL no ELSE: se o distribuidor não reportou, o resultado fica VAZIO (e não 0)
+    SUM(IF(mes_referencia = DATE '2026-09-01', estoque_cx9l, NULL)) AS estoque_set_2026_cx9l,
+    SUM(IF(mes_referencia = DATE '2025-12-01', estoque_cx9l, NULL)) AS estoque_dez_2025_cx9l
+  FROM ${ref("tbl_mart_mensal")}
+  WHERE mes_referencia BETWEEN DATE '2025-12-01' AND DATE '2026-09-01'  -- filtro na coluna de partição
+  GROUP BY distribuidor_sk, marca
+),
+
+calculado AS (
+  SELECT
+    g.distribuidor_sk,
+    d.nome_distribuidor,
+    d.regional,
+    d.is_nao_mapeado,
+    g.marca,
+    g.fluxo_cx9l,
+    g.estoque_dez_2025_cx9l,
+    g.estoque_set_2026_cx9l,
+    -- variação = estoque final - estoque inicial; vazio se qualquer das duas fotos estiver vazia
+    g.estoque_set_2026_cx9l - g.estoque_dez_2025_cx9l AS variacao_estoque_cx9l,
+    -- só entra no ranking quem tem as duas fotos E é um distribuidor de verdade
+    (g.estoque_set_2026_cx9l IS NOT NULL AND g.estoque_dez_2025_cx9l IS NOT NULL AND NOT d.is_nao_mapeado) AS entra_no_ranking
+  FROM por_grupo AS g
+  JOIN ${ref("tbl_dim_distribuidor")} AS d USING (distribuidor_sk)
+)
+
+SELECT
+  distribuidor_sk,
+  nome_distribuidor,
+  regional,
+  is_nao_mapeado,
+  marca,
+  fluxo_cx9l,
+  estoque_dez_2025_cx9l,
+  estoque_set_2026_cx9l,
+  variacao_estoque_cx9l,
+  -- resíduo = o que a variação mostra menos o que o fluxo explica (vazio se não há variação)
+  variacao_estoque_cx9l - fluxo_cx9l AS residuo_cx9l,
+  -- ranking 1 = maior crescimento de estoque. Fora do ranking: vazio.
+  IF(entra_no_ranking, RANK() OVER (PARTITION BY entra_no_ranking ORDER BY variacao_estoque_cx9l DESC), NULL) AS ranking,
+  CASE
+    WHEN is_nao_mapeado THEN 'NÃO MAPEADO: sell-in e sell-out são de entidades diferentes; fora do ranking'
+    WHEN estoque_dez_2025_cx9l IS NULL AND estoque_set_2026_cx9l IS NULL THEN 'sem estoque reportado em dez/25 e em set/26'
+    WHEN estoque_dez_2025_cx9l IS NULL THEN 'sem estoque em dez/25: variação indefinida'
+    WHEN estoque_set_2026_cx9l IS NULL THEN 'sem estoque em set/26: variação indefinida'
+    ELSE 'ok'
+  END AS observacao,
+  CURRENT_TIMESTAMP() AS data_processamento
+FROM calculado

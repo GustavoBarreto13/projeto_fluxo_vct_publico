@@ -1,0 +1,46 @@
+# Arquivo: base_ia/agent_assets/metric_contracts/doh.yaml
+#
+# O QUE FAZ: contrato do DOH ("days on hand"), a cobertura de estoque em dias: por quantos dias o estoque atual
+#   dura, se o distribuidor continuar vendendo no ritmo recente.
+#
+# POR QUE (erro que isto evita): dividir o estoque pelo sell-out de UM mês oscila demais (mês de promoção, mês
+#   fraco). A regra proposta usa a média diária de 3 meses (jul-set/2026) e os DIAS dos meses que o distribuidor
+#   de fato reportou. Se faltar um mês, o divisor encolhe junto, para não inflar o DOH.
+#
+# EXEMPLO: Épsilon x Reservado em 30/09/2026 -> estoque 2.102,5 Cx9L; venda de jul-set 3.923,0 Cx9L em 92 dias
+#   (42,64 Cx9L/dia) -> DOH = 49,3 dias.
+#
+# STATUS: PROPOSTO e A CONFIRMAR (a janela de 3 meses é escolha do Gustavo, não regra da VCT). Ver TODO.md D-01.
+
+id: doh
+nome: "DOH - cobertura de estoque em dias"
+aliases: ["DOH", "days on hand", "cobertura", "cobertura de estoque", "dias de estoque", "dias de cobertura", "estoque em dias"]
+nota: doh
+status: tem_todo
+
+fonte:
+  view: vw_consulta_b_doh_set_2026
+  coluna: doh_dias
+unidade: "dias"
+formula: "estoque_cx9l (último mês) / (SUM(sell_out_cx9l dos 3 meses) / SUM(dias dos meses reportados))"
+janela: "julho a setembro de 2026 (3 meses terminando em setembro)"
+grao_da_linha: "distribuidor x marca"
+
+agregacao:
+  entre_linhas: NAO_AGREGAR     # DOH não se soma nem se tira média entre distribuidores; recalcule com estoque e venda somados
+  recalculo_para_outro_nivel: "SUM(estoque) / (SUM(venda_3m) / dias)"
+
+regras_de_resposta:
+  - "Sempre informar o mês do estoque (set/2026) e a janela de vendas (jul-set/2026)."
+  - "Ler a coluna 'leitura' da view: 'sem giro' (sem venda) e 'meses faltantes' mudam o significado do número."
+  - "Distribuidor 'NÃO MAPEADO' fica fora de qualquer ranking."
+
+certificada: null    # a view já é a consulta pronta
+
+exemplo_medido:
+  distribuidor: "Épsilon Vinhos do Sul (MTX-512)"
+  marca: Reservado
+  estoque_set_2026_cx9l: 2102.5
+  venda_jul_set_cx9l: 3923.0
+  dias_considerados: 92
+  doh_dias: 49.31

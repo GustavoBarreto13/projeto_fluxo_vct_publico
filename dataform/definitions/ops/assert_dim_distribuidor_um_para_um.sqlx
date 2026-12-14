@@ -1,0 +1,28 @@
+-- Arquivo: definitions/ops/assert_dim_distribuidor_um_para_um.sqlx
+--
+-- O QUE FAZ: teste automático que falha se algum código do MTrix OU algum código do SAP aparecer em mais de um
+-- distribuidor em tbl_dim_distribuidor. Num teste (assertion), cada linha devolvida é uma violação; zero linhas = passou.
+--
+-- POR QUE (erro encontrado): o de-para tinha o MTX-512 ligado a dois clientes. Resolvemos em
+-- tbl_dim_distribuidor, mas a regra é uma SUPOSIÇÃO. Este teste garante que, se um código novo repetido
+-- entrar no de-para algum dia, o erro apareça no mesmo dia, antes de dobrar um número em relatório.
+--
+-- EXEMPLO: se o de-para ganhasse "MTX-530 -> 100177" além de "MTX-530 -> 100170", este teste devolveria a linha
+-- ('cod_distribuidor_mtrix repetido', 'MTX-530', 2) e a execução acusaria falha.
+config {
+  type: "assertion"  // o Dataform grava o resultado no dataset de testes (defaultAssertionDataset)
+}
+
+SELECT 'cod_distribuidor_mtrix repetido' AS problema, cod_distribuidor_mtrix AS valor, COUNT(*) AS vezes
+FROM ${ref("tbl_dim_distribuidor")}
+WHERE cod_distribuidor_mtrix IS NOT NULL  -- a linha NÃO MAPEADO tem código vazio de propósito
+GROUP BY cod_distribuidor_mtrix
+HAVING COUNT(*) > 1
+
+UNION ALL
+
+SELECT 'cod_cliente_sap repetido', cod_cliente_sap, COUNT(*)
+FROM ${ref("tbl_dim_distribuidor")}
+WHERE cod_cliente_sap IS NOT NULL
+GROUP BY cod_cliente_sap
+HAVING COUNT(*) > 1

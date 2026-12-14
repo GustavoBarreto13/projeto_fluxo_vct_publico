@@ -1,0 +1,42 @@
+-- Arquivo: definitions/silver/stg_sell_out.sqlx
+--
+-- O QUE FAZ: tabela "arrumada" das vendas e do estoque dos distribuidores (vem do MTrix), com tipos certos.
+-- GRÃO: um MÊS x um distribuidor do MTrix x um produto (EAN)  =>  chave ano_mes + cod_distribuidor_mtrix + ean.
+-- UNIDADE: GARRAFAS (a conversão para Cx9L só acontece nos marts, porque depende do cadastro de produtos).
+-- IMPORTANTE: o estoque é uma "foto" do fim do mês: soma-se entre distribuidores, NUNCA entre meses.
+--
+-- POR QUE (erros encontrados):
+--   (1) tudo chegava como TEXTO: o mês vinha como "2026-09" (não é uma data) e as garrafas como texto
+--       -> cria mes_referencia (data do 1º dia do mês) e converte as garrafas para número inteiro.
+--   (2) três problemas do MTrix aparecem aqui mas NÃO são corrigidos aqui, de propósito:
+--       o código de barras 7891234500017 sem cadastro de produto (7 linhas, 3.912 garrafas); o distribuidor
+--       MTX-599 sem de-para (30 linhas, 10.734 garrafas); e o MTX-521 que não reportou 2026-08.
+--       Corrigir exige decisões de negócio, que ficam nos marts. Nenhuma linha é descartada aqui:
+--       entram 4.314 e saem 4.314.
+--
+-- EXEMPLO (real): a linha "2026-03 | MTX-500 | EAN 7891234500017 | 648 vendidas | 432 em estoque" sai com
+-- mes_referencia = 2026-03-01 e números inteiros. Continua aqui mesmo sem cadastro de produto; nos marts
+-- ela será desviada para uma tabela de quarentena.
+config {
+  type: "table",
+  schema: "vct_trusted",
+  assertions: {
+    uniqueKey: ["ano_mes", "cod_distribuidor_mtrix", "ean"],  // não pode haver 2 linhas para o mesmo mês+distribuidor+produto
+    nonNull: ["ano_mes", "mes_referencia", "cod_distribuidor_mtrix", "ean",
+              "qtd_vendida_garrafas", "estoque_final_garrafas", "data_ingestao", "data_processamento"],  // pega conversão de tipo que falhou
+    rowConditions: ["qtd_vendida_garrafas >= 0 AND estoque_final_garrafas >= 0"]  // garrafas não podem ser negativas
+  }
+}
+
+SELECT
+  TRIM(ano_mes) AS ano_mes,  -- mês no formato texto AAAA-MM (ex.: 2026-09); útil para filtros simples
+  -- transforma "2026-09" na data 2026-09-01 (primeiro dia do mês) para facilitar contas de calendário
+  SAFE.PARSE_DATE('%Y-%m-%d', CONCAT(TRIM(ano_mes), '-01')) AS mes_referencia,
+  TRIM(cod_distribuidor_mtrix) AS cod_distribuidor_mtrix,  -- código do distribuidor no MTrix (ex.: MTX-500)
+  TRIM(ean) AS ean,                                        -- código de barras; texto para não perder dígitos
+  SAFE_CAST(TRIM(qtd_vendida_garrafas) AS INT64) AS qtd_vendida_garrafas,    -- garrafas vendidas no mês
+  SAFE_CAST(TRIM(estoque_final_garrafas) AS INT64) AS estoque_final_garrafas, -- garrafas em estoque no fim do mês
+  -- quando o dado entrou no BigQuery: data de criação da tabela sh_sell_out_mtrix em vct_raw
+  (SELECT creation_time FROM vct_raw.INFORMATION_SCHEMA.TABLES WHERE table_name = 'sh_sell_out_mtrix') AS data_ingestao,
+  CURRENT_TIMESTAMP() AS data_processamento  -- quando ESTA tabela foi gerada
+FROM ${ref("vct_raw", "sh_sell_out_mtrix")}

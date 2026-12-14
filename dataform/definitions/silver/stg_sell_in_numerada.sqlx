@@ -1,0 +1,28 @@
+-- Arquivo: definitions/silver/stg_sell_in_numerada.sqlx
+--
+-- O QUE FAZ: pega as notas fiscais do SAP exatamente como chegaram e escreve ao lado de cada linha um número
+-- de ordem dentro da mesma nota+item: 1, 2, 3... Quem recebe 1 é a linha "original"; quem recebe 2 ou mais
+-- é uma CÓPIA.
+--
+-- POR QUE (erro encontrado): o sell-in tem 18 linhas de nota fiscal repetidas, e as
+-- 18 são idênticas em todos os campos. Se elas fossem somadas, a venda da VCT ficaria inflada. Antes de tirar
+-- as cópias, preciso saber quais são "originais" e quais são "cópias" sem apagar nada. Este arquivo só marca;
+-- quem separa são os dois arquivos seguintes. Calculando a marca uma vez aqui, os dois ficam sempre de acordo.
+--
+-- EXEMPLO (real): a nota 904091, item 1 (15/10/2025, cliente 100177, produto MAT3176, 6 caixas, R$ 1.312,60)
+-- aparece 2 vezes idêntica. Uma das linhas recebe ordem_na_chave = 1 e a outra recebe 2.
+config {
+  type: "view",          // view = consulta salva; não ocupa espaço, é recalculada quando usada
+  schema: "vct_trusted"  // dataset de destino
+}
+
+SELECT
+  r.*,  -- todas as colunas originais, sem mexer em nada (ainda são texto)
+  -- ROW_NUMBER numera as linhas dentro de cada grupo; PARTITION BY define o grupo (mesma nota + mesmo item)
+  ROW_NUMBER() OVER (
+    PARTITION BY r.num_nf, r.item_nf
+    -- ORDER BY só serve para o resultado ser sempre o mesmo. Como as cópias são idênticas
+    -- (conferido nos dados: 18 de 18), qual delas fica como "1" não muda nenhum número.
+    ORDER BY r.data_faturamento, r.cod_cliente_sap, r.cod_material, r.qtd_caixas, r.valor_liquido_brl
+  ) AS ordem_na_chave
+FROM ${ref("vct_raw", "sh_sell_in_sap")} AS r

@@ -1,0 +1,97 @@
+# Arquivo: base_ia/agent_assets/tabelas_permitidas.yaml
+#
+# O QUE FAZ: lista as ÚNICAS tabelas e views que o assistente comercial pode consultar (somente leitura).
+#   Tudo que não está aqui é bloqueado antes de a consulta rodar.
+#
+# POR QUE: o assistente não pode ler dado cru (vct_raw), dado ainda sem regra (vct_trusted) nem a fila de
+#   testes (vct_ops). Lá estão linhas duplicadas, devoluções sem sinal tratado e tabelas em construção.
+#   Ler só o vct_analytics garante que toda resposta usa os números já corrigidos.
+#
+# EXEMPLO: pergunta "estoque do distribuidor X" -> o assistente pode consultar tbl_mart_mensal.
+#   Se tentar ler vct_raw.sh_sell_in_sap, o bloqueio acontece e a pergunta é recusada.
+#
+# STATUS: PROPOSTO. Nenhum bloqueio foi implantado. Comentários em YAML começam com "#".
+
+versao: 1
+dataset_permitido: vct_analytics   # único dataset que o assistente enxerga
+somente_leitura: true              # nunca INSERT, UPDATE, DELETE, CREATE, DROP
+limite_bytes_por_consulta: 1000000000   # 1 GB: trava de custo (valor de exemplo, A CONFIRMAR com o time de dados Global)
+
+tabelas:
+  # ---- Tabelas e views que o assistente PODE ler -------------------------------------------------
+  - objeto: tbl_mart_mensal
+    tipo: tabela
+    grao: "mês × distribuidor × produto"
+    uso: "Fonte principal. Sell-in, sell-out e estoque lado a lado, em Cx9L."
+    particao: mes_referencia          # sempre filtrar por mês para ler menos bytes
+    exige_filtro_de_mes: true
+    doc: tbl_mart_mensal
+
+  - objeto: tbl_fct_sell_in
+    tipo: tabela
+    grao: "linha de nota fiscal (num_nf + item_nf)"
+    uso: "Detalhe das notas, quando a pergunta pede nota, data de faturamento ou devolução."
+    particao: mes_referencia
+    exige_filtro_de_mes: true
+    doc: tbl_fct_sell_in
+
+  - objeto: tbl_fct_sell_out_estoque
+    tipo: tabela
+    grao: "mês × distribuidor × produto (EAN)"
+    uso: "Venda do distribuidor e estoque final do mês, em garrafas e em Cx9L."
+    particao: mes_referencia
+    exige_filtro_de_mes: true
+    doc: tbl_fct_sell_out_estoque
+
+  - objeto: tbl_dim_distribuidor
+    tipo: tabela
+    grao: "um distribuidor (chave distribuidor_sk)"
+    uso: "Traduz o nome do distribuidor e a regional. Inclui a linha especial NÃO MAPEADO."
+    exige_filtro_de_mes: false
+    doc: tbl_dim_distribuidor
+
+  - objeto: tbl_dim_produto
+    tipo: tabela
+    grao: "um produto (cod_material)"
+    uso: "Marca, cepa, volume e coeficientes de conversão para Cx9L."
+    exige_filtro_de_mes: false
+    doc: tbl_dim_produto
+
+  - objeto: tbl_dim_calendario
+    tipo: tabela
+    grao: "um dia"
+    uso: "Dias do mês, período comparável e mês parcial."
+    exige_filtro_de_mes: false
+    doc: tbl_dim_distribuidor   # o calendário é descrito como seção do doc de cadastros
+
+  - objeto: vw_consulta_a_sell_in_sell_out_2026_x_2025
+    tipo: view
+    grao: "mês × distribuidor × marca"
+    uso: "Pergunta pronta: 2026 contra 2025, só no período comparável."
+    exige_filtro_de_mes: false
+    doc: tbl_mart_mensal
+
+  - objeto: vw_consulta_b_doh_set_2026
+    tipo: view
+    grao: "distribuidor × marca"
+    uso: "Pergunta pronta: cobertura de estoque (DOH) em setembro de 2026."
+    exige_filtro_de_mes: false
+    doc: vw_consulta_b_doh_set_2026
+
+  - objeto: vw_consulta_c_crescimento_estoque_2026
+    tipo: view
+    grao: "distribuidor × marca"
+    uso: "Pergunta pronta: onde o estoque mais cresceu entre dez/2025 e set/2026."
+    exige_filtro_de_mes: false
+    doc: tbl_mart_mensal
+
+# ---- Tabelas que o assistente NÃO pode ler (e o motivo) -----------------------------------------
+bloqueadas:
+  - objeto: "vct_raw.*"
+    motivo: "Cópia fiel dos arquivos, tudo em texto, com NF repetida e sem tratamento."
+  - objeto: "vct_trusted.*"
+    motivo: "Camada intermediária. Ainda sem as regras de negócio (Cx9L, distribuidor, mapeamento)."
+  - objeto: "vct_ops.*"
+    motivo: "Resultado dos testes do Dataform. Conteúdo técnico, não é dado de negócio."
+  - objeto: "vct_analytics.tbl_qrt_sell_out_ean_sem_cadastro"
+    motivo: "Quarentena: linhas de venda do distribuidor com EAN sem cadastro. Não entram em nenhum total; o time de BI as revisa."

@@ -1,0 +1,74 @@
+-- Arquivo: definitions/analises/vw_consulta_a_sell_in_sell_out_2026_x_2025.sqlx
+--
+-- CONSULTA (a) DO CASE: sell-in e sell-out, em Cx9L, por mês, regional, distribuidor e marca, 2026 lado a lado com 2025.
+-- Pergunta de negócio: "Estamos vendendo mais ou menos que no ano passado, e onde?"
+--
+-- O QUE FAZ: para cada mês (jan a set), regional, distribuidor e marca, mostra o volume de 2026 e o de 2025 na mesma linha,
+-- para sell-in e sell-out, e a variação percentual entre os dois anos.
+-- GRÃO: um MÊS x um distribuidor x uma MARCA  =>  chave mes + distribuidor_sk + marca (a regional é consequência do distribuidor).
+--
+-- POR QUE (erros encontrados):
+--   (1) Comparar o ano inteiro seria injusto: out/2026 tem só meio mês de sell-in (extração do SAP em 15/10) e o MTrix acaba em
+--       setembro. Por isso só entram jan a set nos dois anos (regra ainda A CONFIRMAR). A regra mora em
+--       tbl_dim_calendario (is_periodo_comparavel); esta consulta só a usa.
+--   (2) Vazio não é zero: se o distribuidor não vendeu em 2025, o volume de 2025 fica VAZIO e a variação também.
+--       Dividir por zero daria "infinito"; SAFE_DIVIDE devolve vazio. Por isso as somas usam SUM(IF(...)) sem trocar vazio por 0.
+--   (3) Cliente 100999 e MTX-599 não têm cadastro (problemas 3 e 5): aparecem como "NÃO MAPEADO" (is_nao_mapeado = verdadeiro),
+--       não somem dos totais. Atenção: sell-in e sell-out dessa linha são de entidades diferentes; não compare os dois lados nela.
+--   (4) Devolução entra com sinal (sell-in líquido). Para o sell-in bruto, é preciso voltar a tbl_fct_sell_in.
+--
+-- EXEMPLO (real): março, regional Sul, Delta Comercial de Bebidas, marca Casillero del Diablo:
+-- sell-in 2026 = 1.178 Cx9L e 2025 = 1.005 Cx9L  =>  variação = (1.178 - 1.005) / 1.005 = +17,2%.
+-- Valores esperados dos totais (jan a set, MEDIDO nos CSVs): sell-in 2025 = 222.130 e 2026 = 230.447 Cx9L;
+-- sell-out 2025 = 215.013,5 e 2026 = 238.988 Cx9L.
+--
+-- COMO AJUSTAR AO VIVO:
+--   "só a regional Sul"      => acrescente  AND regional = 'Sul'  no WHERE
+--   "incluir outubro"        => troque a data final do filtro por DATE '2026-10-01' e apague is_periodo_comparavel (out/26 é PARCIAL)
+--   "sem devoluções"         => volte à tbl_fct_sell_in com  WHERE NOT is_devolucao  (o mart já soma devolução)
+--   "em garrafas / litros"   => troque a coluna de Cx9L pelas colunas de garrafas ou aplique o coeficiente de tbl_dim_produto
+config {
+  type: "view",  // view = consulta salva: calcula na hora de ler, não guarda dados (prefixo vw_)
+  schema: "vct_analytics",
+  assertions: {
+    uniqueKey: ["mes", "distribuidor_sk", "marca"],  // um mês + distribuidor + marca só pode aparecer uma vez
+    nonNull: ["mes", "distribuidor_sk", "regional", "marca"]
+  }
+}
+
+WITH base AS (
+  SELECT
+    mes,                                -- número do mês (1 a 9)
+    regional,
+    distribuidor_sk,
+    nome_distribuidor,
+    is_nao_mapeado,
+    marca,
+    -- SUM(IF(ano = X, volume, NULL)) soma só o ano X; se não houver nenhuma linha, o resultado fica VAZIO (e não 0)
+    SUM(IF(ano = 2026, sell_in_cx9l,  NULL)) AS sell_in_2026,
+    SUM(IF(ano = 2025, sell_in_cx9l,  NULL)) AS sell_in_2025,
+    SUM(IF(ano = 2026, sell_out_cx9l, NULL)) AS sell_out_2026,
+    SUM(IF(ano = 2025, sell_out_cx9l, NULL)) AS sell_out_2025
+  FROM ${ref("tbl_mart_mensal")}
+  -- filtro na coluna de PARTIÇÃO (mes_referencia): o BigQuery lê só jan/2025 a set/2026
+  WHERE mes_referencia BETWEEN DATE '2025-01-01' AND DATE '2026-09-01'
+    AND is_periodo_comparavel  -- só jan a set: remove out a dez/2025
+  GROUP BY mes, regional, distribuidor_sk, nome_distribuidor, is_nao_mapeado, marca
+)
+
+SELECT
+  mes,
+  regional,
+  distribuidor_sk,
+  nome_distribuidor,
+  is_nao_mapeado,
+  marca,
+  sell_in_2026,
+  sell_in_2025,
+  -- variação = (2026 - 2025) / 2025; SAFE_DIVIDE devolve VAZIO se 2025 for 0 ou vazio (em vez de dar erro)
+  SAFE_DIVIDE(sell_in_2026 - sell_in_2025, sell_in_2025) AS var_sell_in_pct,
+  sell_out_2026,
+  sell_out_2025,
+  SAFE_DIVIDE(sell_out_2026 - sell_out_2025, sell_out_2025) AS var_sell_out_pct,
+  CURRENT_TIMESTAMP() AS data_processamento  -- quando a consulta foi lida (é uma view, calcula na hora)
+FROM base

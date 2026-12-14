@@ -1,0 +1,55 @@
+# Arquivo: base_ia/agent_assets/metric_contracts/sell_in_cx9l.yaml
+#
+# O QUE FAZ: contrato da métrica "sell-in em Cx9L" (o que a VCT faturou para os distribuidores, em caixas de 9 litros).
+#
+# POR QUE (erro que isto evita): o SAP guarda CAIXAS, e as caixas não são iguais (6 ou 12 garrafas; 375 ou 750 ml).
+#   Somar caixas mistura tamanhos. Em Cx9L, 1 caixa de 12 x 750 ml = 1,0; 1 caixa de 12 x 375 ml = 0,5.
+#   Além disso, a devolução vem com sinal negativo e DEVE ficar dentro da soma (vendas líquidas).
+#
+# EXEMPLO: "quanto a regional Sul comprou em setembro/2026?" -> 6.131,0 Cx9L (72 linhas, nenhuma devolução no mês).
+#   Delta Comercial de Bebidas 3.231,5 + Épsilon Vinhos do Sul 2.899,5.
+#
+# STATUS: PROPOSTO. Não implantado. O número do exemplo foi MEDIDO nos CSVs do case.
+#   A regra "devolução entra negativa" está A CONFIRMAR com a VCT (ver TODO.md N-01).
+
+id: sell_in_cx9l
+nome: "Sell-in em Cx9L"
+aliases: ["sell-in", "compra", "compras do distribuidor", "faturamento em volume", "o que comprou", "volume faturado", "sell in"]
+nota: sell-in-cx9l
+nota_devolucao: devolucao-negativa
+nota_calculo: conversao-cx9l
+status: tem_todo
+
+fonte:
+  tabela: tbl_mart_mensal
+  coluna: sell_in_cx9l
+  tabela_detalhe: tbl_fct_sell_in
+  coluna_detalhe: cx9l
+unidade: "Cx9L (caixa de 9 litros)"
+formula: "qtd_caixas x garrafas_por_caixa x volume_ml / 9000"
+grao_da_linha: "mês x distribuidor x produto (no mart); nota fiscal x item (no detalhe)"
+
+agregacao:
+  entre_distribuidores_e_produtos: SUM
+  entre_meses: SUM
+  devolucao: "ENTRA na soma, com sinal negativo (vendas líquidas)"
+
+filtros_obrigatorios:
+  - "mes_referencia dentro do período pedido (a tabela é particionada por mês)"
+
+regras_de_resposta:
+  - "Informar a unidade (Cx9L) e o período. Se a pessoa disser 'este mês' sem data, usar o mês da última nota do SAP e avisar a data de corte."
+  - "SAP vai só até 15/10/2026: outubro/2026 é PARCIAL. Nunca comparar outubro com outro mês completo sem avisar."
+  - "Se houver volume em 'NÃO MAPEADO' (cliente sem cadastro), citar à parte; não somar na regional."
+  - "Perguntar quando o nome do distribuidor for ambíguo (ex.: 'Delta' pode ser mais de uma empresa)."
+
+certificada: compras_regional_mes
+
+exemplo_medido:
+  regional: Sul
+  mes: "2026-09"
+  linhas: 72
+  cx9l_total: 6131.0
+  por_distribuidor: {"Delta Comercial de Bebidas": 3231.5, "Épsilon Vinhos do Sul": 2899.5}
+  devolucao_cx9l: 0.0
+  mes_parcial_para_comparar: {"2026-10 (até 15/10)": 2699.0}

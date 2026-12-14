@@ -1,0 +1,70 @@
+-- Arquivo: definitions/silver/stg_produtos.sqlx
+--
+-- O QUE FAZ: cadastro de produtos com tipos certos e dois erros do cadastro já corrigidos.
+-- GRÃO: um produto (material)  =>  chave cod_material.
+--
+-- POR QUE (erros encontrados):
+--   (1) o MAT3187 (Frontera Moscato) vem SEM "garrafas por caixa". Sem esse número não dá para
+--       converter para Cx9L, e o produto teria 428 linhas / 16.530 caixas de venda com volume "sumido".
+--       A descrição do produto diz "CX12"  -> lê o 12 da descrição e registra a origem na coluna
+--       garrafas_por_caixa_origem, para a correção não ficar escondida.
+--   (2) a marca "CASILLERO DEL DIABLO" está em MAIÚSCULAS em 1 produto e "Casillero del Diablo" em outros 4
+--       Num relatório por marca, isso viraria DUAS marcas  -> padroniza para a grafia que não está
+--       toda em maiúsculas. "Diablo" é OUTRA marca e continua separada.
+--   (3) "garrafas por caixa" chega como texto "12.0"  -> converte para o número inteiro 12.
+--
+-- EXEMPLO (real): MAT3187 "FRONTERA MOSCATO 750ML CX12" chega com garrafas_por_caixa vazio; sai com 12 e
+-- garrafas_por_caixa_origem = 'descricao_CX'. E MAT3033 chega com marca "CASILLERO DEL DIABLO"; sai com
+-- "Casillero del Diablo".
+config {
+  type: "table",
+  schema: "vct_trusted",
+  assertions: {
+    uniqueKey: ["cod_material"],
+    // Se algum dia entrar um produto sem garrafas_por_caixa e sem "CXnn" na descrição, este teste avisa.
+    nonNull: ["cod_material", "ean", "marca", "garrafas_por_caixa", "volume_ml", "data_ingestao", "data_processamento"]
+  }
+}
+
+WITH tipado AS (
+  -- Passo 1: limpar espaços e converter números. Ainda não decide nada de negócio.
+  SELECT
+    TRIM(cod_material) AS cod_material,
+    TRIM(ean) AS ean,
+    TRIM(descricao) AS descricao,
+    TRIM(marca) AS marca_original,
+    TRIM(cepa) AS cepa,
+    -- NULLIF(..., '') transforma texto vazio em "sem valor"; o dado vem como "12.0", então passamos por NUMERIC antes de INT64
+    SAFE_CAST(SAFE_CAST(NULLIF(TRIM(garrafas_por_caixa), '') AS NUMERIC) AS INT64) AS garrafas_por_caixa_cadastro,
+    -- procura "CX" seguido de números na descrição (ex.: "...750ML CX12" -> 12)
+    SAFE_CAST(REGEXP_EXTRACT(descricao, r'CX(\d+)') AS INT64) AS garrafas_por_caixa_descricao,
+    SAFE_CAST(TRIM(volume_ml) AS INT64) AS volume_ml
+  FROM ${ref("vct_raw", "sh_produtos")}
+)
+
+-- Passo 2: aplicar as duas correções.
+SELECT
+  cod_material,
+  ean,
+  descricao,
+  -- Padroniza a marca: entre as grafias da mesma marca (ignorando maiúsculas), escolhe a que NÃO está toda em
+  -- maiúsculas. (marca_original = UPPER(marca_original)) é falso para "Casillero del Diablo" e verdadeiro para
+  -- "CASILLERO DEL DIABLO"; falso vem primeiro na ordenação, então ganha.
+  FIRST_VALUE(marca_original) OVER (
+    PARTITION BY LOWER(marca_original)
+    ORDER BY (marca_original = UPPER(marca_original)), marca_original
+  ) AS marca,
+  cepa,
+  -- Usa o valor do cadastro; se estiver vazio, usa o número lido da descrição.
+  COALESCE(garrafas_por_caixa_cadastro, garrafas_por_caixa_descricao) AS garrafas_por_caixa,
+  -- Deixa registrado DE ONDE veio o número (rastreabilidade: nada é corrigido em silêncio).
+  CASE
+    WHEN garrafas_por_caixa_cadastro IS NOT NULL THEN 'cadastro'
+    WHEN garrafas_por_caixa_descricao IS NOT NULL THEN 'descricao_CX'
+    ELSE 'ausente'
+  END AS garrafas_por_caixa_origem,
+  volume_ml,
+  -- quando o dado entrou no BigQuery: data de criação da tabela sh_produtos em vct_raw
+  (SELECT creation_time FROM vct_raw.INFORMATION_SCHEMA.TABLES WHERE table_name = 'sh_produtos') AS data_ingestao,
+  CURRENT_TIMESTAMP() AS data_processamento  -- quando ESTA tabela foi gerada
+FROM tipado

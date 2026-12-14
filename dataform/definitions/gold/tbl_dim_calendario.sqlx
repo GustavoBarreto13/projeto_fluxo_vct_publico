@@ -1,0 +1,36 @@
+-- Arquivo: definitions/gold/tbl_dim_calendario.sqlx
+--
+-- O QUE FAZ: cria uma tabela com UM DIA por linha (de 01/01/2025 a 31/12/2026) e, para cada dia, o ano, o mês,
+-- o trimestre, quantos dias o mês tem e duas marcas: "período comparável" e "mês parcial".
+-- GRÃO: um dia  =>  chave data.
+--
+-- POR QUE (erro encontrado): o SAP foi extraído em 15/10/2026 e o MTrix só vai até
+-- setembro/2026. Comparar "2026 inteiro" com "2025 inteiro" seria injusto (outubro/2026 tem só meio mês de venda
+-- e nenhum sell-out). A solução é escrever a regra do "período justo" UMA vez, aqui, em vez de cada consulta
+-- decidir sozinha (regra: comparar jan-set). Quem precisar do filtro usa a coluna, sem repetir a regra.
+--
+-- EXEMPLO: o dia 2026-03-15 tem is_periodo_comparavel = verdadeiro (março está entre jan e set). Já 2026-10-01
+-- tem is_periodo_comparavel = falso e is_mes_parcial = verdadeiro (outubro/2026 só vai até 15/10).
+config {
+  type: "table",
+  schema: "vct_analytics",
+  assertions: {
+    uniqueKey: ["data"],  // um dia não pode aparecer duas vezes
+    nonNull: ["data", "ano", "mes", "ano_mes", "dias_no_mes", "data_processamento"]
+  }
+}
+
+SELECT
+  d AS data,                                                -- o dia (ex.: 2026-03-15)
+  EXTRACT(YEAR FROM d) AS ano,                              -- 2026
+  EXTRACT(MONTH FROM d) AS mes,                             -- 3
+  EXTRACT(QUARTER FROM d) AS trimestre,                     -- 1 a 4
+  FORMAT_DATE('%Y-%m', d) AS ano_mes,                       -- "2026-03" (o mesmo formato do sell-out)
+  DATE_TRUNC(d, MONTH) AS mes_referencia,                   -- 1º dia do mês (2026-03-01); é a chave de junção com os fatos
+  EXTRACT(DAY FROM LAST_DAY(d, MONTH)) AS dias_no_mes,      -- quantos dias o mês tem (usado no DOH)
+  -- período comparável: só jan a set, nos dois anos, porque o MTrix acaba em setembro
+  EXTRACT(MONTH FROM d) <= 9 AS is_periodo_comparavel,
+  -- mês parcial: o mês em que o SAP foi cortado (extração de 15/10/2026), ou seja, outubro/2026
+  DATE_TRUNC(d, MONTH) = DATE_TRUNC(DATE '2026-10-15', MONTH) AS is_mes_parcial,
+  CURRENT_TIMESTAMP() AS data_processamento                 -- quando ESTA tabela foi gerada (não vem de arquivo, então não há data_ingestao)
+FROM UNNEST(GENERATE_DATE_ARRAY('2025-01-01', '2026-12-31')) AS d  -- gera uma linha para cada dia do intervalo

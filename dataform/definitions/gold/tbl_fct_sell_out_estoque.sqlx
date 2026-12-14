@@ -1,0 +1,52 @@
+-- Arquivo: definitions/gold/tbl_fct_sell_out_estoque.sqlx
+--
+-- O QUE FAZ: tabela de FATOS do sell-out e do estoque: para cada mês, distribuidor e produto, as garrafas vendidas
+-- e em estoque, já convertidas para Cx9L (cx9l_vendido e cx9l_estoque).
+-- GRÃO: um MÊS x um distribuidor (MTrix) x um produto  =>  chave ano_mes + cod_distribuidor_mtrix + cod_material.
+-- ATENÇÃO: estoque é uma "foto" do fim do mês: soma entre distribuidores, NUNCA entre meses.
+--
+-- POR QUE (erros encontrados):
+--   (1) Distribuidor MTX-599 sem de-para: 30 linhas, 10.734 garrafas. Cai na chave 0 ("NÃO MAPEADO");
+--       o volume continua nos totais, mas NÃO se compara com sell-in por distribuidor.
+--   (2) Código de barras 7891234500017 sem cadastro: sem o volume em ml não existe Cx9L. O JOIN com o
+--       produto é INNER de propósito: essas 7 linhas NÃO entram aqui e vão para a tabela de quarentena
+--       tbl_qrt_sell_out_ean_sem_cadastro. 4.314 linhas de entrada = 4.307 aqui + 7 na quarentena.
+--   (3) MTX-512 ligado a dois clientes: o JOIN usa tbl_dim_distribuidor, que já tem só uma ligação por
+--       código; assim nenhuma linha é duplicada (se o fan-out acontecesse, o teste de unicidade acusaria).
+--
+-- EXEMPLO (real): 2025-01, MTX-500, EAN 7825631219101 (Casillero Cabernet 750 ml): 1.728 garrafas x 750 / 9.000 =
+-- 144 Cx9L. Já a linha 2026-05 do MTX-599 (708 garrafas) vira 59 Cx9L, mas com distribuidor_sk = 0.
+-- PARTIÇÃO: por mês (coluna mes_referencia). Filtrar o mês na consulta (WHERE mes_referencia BETWEEN ...) faz o
+-- BigQuery ler só essas partições. Com poucos dados hoje (menos de 1 MB) o ganho é pequeno; é o desenho que escala.
+-- Partições esperadas com os dados atuais: 21 (uma por mês com dados).
+config {
+  type: "table",
+  schema: "vct_analytics",
+  bigquery: {
+    // PARTIÇÃO: o BigQuery guarda a tabela em "gavetas" por mês (uma gaveta = uma partição). Consulta que filtra
+    // o mês lê só as gavetas necessárias, e isso reduz o custo. DATE_TRUNC(..., MONTH) = gaveta mensal (não diária).
+    partitionBy: "DATE_TRUNC(mes_referencia, MONTH)"
+  },
+  assertions: {
+    uniqueKey: ["ano_mes", "cod_distribuidor_mtrix", "cod_material"],
+    nonNull: ["ano_mes", "mes_referencia", "distribuidor_sk", "cod_material", "cx9l_vendido", "cx9l_estoque",
+              "data_ingestao", "data_processamento"]
+  }
+}
+
+SELECT
+  s.ano_mes,
+  s.mes_referencia,
+  COALESCE(d.distribuidor_sk, 0) AS distribuidor_sk,  -- 0 = NÃO MAPEADO (caso do MTX-599)
+  s.cod_distribuidor_mtrix,
+  s.ean,
+  p.cod_material,
+  s.qtd_vendida_garrafas,
+  s.estoque_final_garrafas,
+  s.qtd_vendida_garrafas * p.cx9l_por_garrafa AS cx9l_vendido,   -- garrafas x (ml / 9000)
+  s.estoque_final_garrafas * p.cx9l_por_garrafa AS cx9l_estoque, -- idem, para o estoque do fim do mês
+  s.data_ingestao,                                               -- vem do staging
+  CURRENT_TIMESTAMP() AS data_processamento                      -- quando ESTA tabela foi gerada
+FROM ${ref("stg_sell_out")} AS s
+JOIN ${ref("tbl_dim_produto")} AS p ON s.ean = p.ean  -- INNER de propósito: EAN sem cadastro vai para a quarentena
+LEFT JOIN ${ref("tbl_dim_distribuidor")} AS d ON s.cod_distribuidor_mtrix = d.cod_distribuidor_mtrix  -- LEFT: não perde o MTX-599

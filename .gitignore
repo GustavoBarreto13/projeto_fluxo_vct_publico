@@ -1,0 +1,59 @@
+# Arquivo: .gitignore
+#
+# O QUE FAZ: diz ao Git o que NÃO guardar no repositório. Aqui usamos uma LISTA DE PERMITIDOS: primeiro
+# ignoramos tudo, depois liberamos (com "!") só o que já foi executado e conferido no BigQuery.
+#
+# POR QUE: o repositório é entregue à VCT. Documento ainda não revisado, dados do case e código não testado
+# não podem entrar por descuido. Com esta lista, um arquivo novo fica FORA até alguém liberá-lo aqui, de propósito.
+#
+# EXEMPLO: criar docs/novo.md e rodar "git status" -> o arquivo NÃO aparece (está ignorado). Para incluí-lo,
+# é preciso adicionar uma linha "!/docs/" aqui, o que fica registrado no histórico.
+#
+# Como ler: "/" no começo = a partir da raiz do repositório; "*" = tudo; "!" = exceção (liberar).
+
+# 1) Ignora tudo o que está na raiz do repositório...
+/*
+
+# 2) ...e libera só o que foi validado:
+!/.gitignore
+!/README.md
+!/AI_LOG.md
+!/data/
+!/dataform/
+!/entrega/
+!/base_ia/
+!/slides/
+
+# 3) Dentro de dataform/, ignora tudo de novo e libera só as duas pastas que rodaram no BigQuery
+/dataform/*
+# (atenção: o Git NÃO aceita comentário no fim da linha, por isso os comentários ficam em linhas separadas)
+# definitions = o projeto Dataform (sources, silver, gold, ops, analises): fluxo completo executado
+!/dataform/definitions/
+# manual = scripts equivalentes para o editor do BigQuery (staging, marts, consultas): executados
+!/dataform/manual/
+# automacao = só o workflow de carga (escrito, não implantado nem testado); o restante fica fora
+!/dataform/automacao/
+/dataform/automacao/*
+!/dataform/automacao/workflow_carga_raw.yaml
+
+# 4) Dentro de entrega/, ignora tudo e libera só os documentos que o Gustavo revisou e aprovou
+/entrega/*
+!/entrega/01-fontes-e-camadas.md
+!/entrega/02-consultas.md
+!/entrega/03-qualidade-dos-dados.md
+!/entrega/04-automacao.md
+!/entrega/06-plano-90-dias.md
+
+# 5) base_ia/ entra inteira (amostra da base do assistente), menos o que é gerado a cada rodada
+/base_ia/espelho/saida/
+__pycache__/
+
+# FICA DE FORA, por enquanto:
+#   AGENTS.md, CLAUDE.md, GEMINI.md -> instruções internas para os agentes de IA (citam decisões e notas de trabalho)
+#   dataform/automacao/ (exceto workflow_carga_raw.yaml) -> fluxo completo e tabelas de controle: não implantados nem testados
+#   entrega/05-base-para-ia.md -> aguardando revisão do Gustavo
+#   entrega/proposta-vct-brasil.md -> rascunho antigo, substituído pelas entregas 01 a 06
+#   docs/ e estudo/ -> saíram do repositório (ficam só na máquina local)
+
+# Lista local de palavras proibidas do lint da base_ia (contém os nomes que ela protege)
+/base_ia/tools/palavras_proibidas.txt

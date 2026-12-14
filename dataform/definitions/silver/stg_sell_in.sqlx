@@ -1,0 +1,51 @@
+-- Arquivo: definitions/silver/stg_sell_in.sqlx
+--
+-- O QUE FAZ: tabela "arrumada" das notas fiscais (sell-in): sem duplicatas, com tipos certos e com uma coluna
+-- que diz se a linha é devolução.
+-- GRÃO (o que 1 linha representa): um ITEM de nota fiscal  =>  chave num_nf + item_nf.
+--
+-- POR QUE (erros encontrados):
+--   (1) 18 linhas duplicadas inflariam a venda  -> mantém só a linha com ordem_na_chave = 1;
+--       8.806 linhas de entrada viram 8.788.
+--   (2) tudo chegava como TEXTO: data "2026-09-01" e quantidade "27" não servem para filtrar por período nem
+--       para somar  -> converte para DATA e NÚMERO. Se uma conversão falhar, o valor vira vazio em vez de dar erro;
+--       por isso os testes abaixo exigem que nada importante fique vazio.
+--   (3) 12 devoluções, com quantidade e valor NEGATIVOS (-382 caixas; -R$ 113.371,97). Não são erro, mas se fossem
+--       apagadas a venda líquida ficaria inflada  -> ficam na tabela, com is_devolucao = verdadeiro.
+--
+-- EXEMPLO (real): a nota 908773 (devolução de 02/08/2025, cliente 100121, produto MAT3165) chega como os textos
+-- "-8" e "-1647.49"; sai como o número -8, o valor -1647.49, a data 2025-08-02 e is_devolucao = verdadeiro.
+config {
+  type: "table",           // table = tabela de verdade, gravada no BigQuery
+  schema: "vct_trusted",
+  assertions: {            // testes automáticos: rodam depois que a tabela é criada
+    // (1) nota+item nunca se repete (prova de que a deduplicação funcionou)
+    uniqueKey: ["num_nf", "item_nf"],
+    // (2) nenhuma coluna importante pode ficar vazia. Se uma conversão de tipo falhar, o valor vira
+    //     vazio (NULL) em vez de dar erro; este teste faz esse problema aparecer em vez de passar escondido.
+    nonNull: ["num_nf", "item_nf", "tipo_doc", "data_faturamento", "cod_cliente_sap",
+              "cod_material", "qtd_caixas", "valor_liquido_brl", "data_ingestao", "data_processamento"],
+    // (3) regras de valor: tipo só VENDA ou DEVOLUCAO; venda positiva; devolução negativa (caixas e R$)
+    rowConditions: [
+      "tipo_doc IN ('VENDA', 'DEVOLUCAO')",
+      "(tipo_doc = 'VENDA' AND qtd_caixas > 0 AND valor_liquido_brl > 0) OR (tipo_doc = 'DEVOLUCAO' AND qtd_caixas < 0 AND valor_liquido_brl < 0)"
+    ]
+  }
+}
+
+SELECT
+  TRIM(num_nf) AS num_nf,                                        -- número da nota; fica como texto (é um código, não se faz conta com ele)
+  SAFE_CAST(TRIM(item_nf) AS INT64) AS item_nf,                  -- número do item dentro da nota (inteiro)
+  UPPER(TRIM(tipo_doc)) AS tipo_doc,                             -- VENDA ou DEVOLUCAO, sem espaços e em maiúsculas
+  SAFE_CAST(TRIM(data_faturamento) AS DATE) AS data_faturamento, -- vira data de calendário (AAAA-MM-DD)
+  TRIM(cod_cliente_sap) AS cod_cliente_sap,                      -- código do cliente no SAP (texto)
+  TRIM(cod_material) AS cod_material,                            -- código do produto (ex.: MAT3121)
+  SAFE_CAST(TRIM(qtd_caixas) AS INT64) AS qtd_caixas,            -- caixas físicas; negativo em devolução
+  SAFE_CAST(TRIM(valor_liquido_brl) AS NUMERIC) AS valor_liquido_brl, -- NUMERIC = decimal exato (bom para dinheiro)
+  UPPER(TRIM(tipo_doc)) = 'DEVOLUCAO' AS is_devolucao,           -- verdadeiro/falso: a linha é devolução?
+  -- quando o dado entrou no BigQuery: data de criação da tabela sh_sell_in_sap em vct_raw (carga feita à mão, uma vez)
+  (SELECT creation_time FROM vct_raw.INFORMATION_SCHEMA.TABLES WHERE table_name = 'sh_sell_in_sap') AS data_ingestao,
+  CURRENT_TIMESTAMP() AS data_processamento                      -- quando ESTA tabela foi gerada
+  -- SAFE_CAST: se não conseguir converter, devolve vazio em vez de derrubar a execução inteira.
+FROM ${ref("stg_sell_in_numerada")}
+WHERE ordem_na_chave = 1  -- fica só a linha "original"; as cópias vão para stg_sell_in_duplicatas_removidas

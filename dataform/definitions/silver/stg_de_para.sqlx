@@ -1,0 +1,43 @@
+-- Arquivo: definitions/silver/stg_de_para.sqlx
+--
+-- O QUE FAZ: copia a tabela "de-para" (liga o código do distribuidor no MTrix ao código do cliente no SAP) e
+-- acrescenta DUAS colunas que contam quantas ligações cada código tem. NÃO corrige nada aqui.
+-- GRÃO: uma ligação (código MTrix, código SAP).
+--
+-- POR QUE (erro encontrado): o MTX-512 está ligado a DOIS clientes SAP (100128 e 100135).
+-- Num JOIN, cada linha do MTX-512 viraria duas e o sell-out dele seria contado em DOBRO (o erro chamado fan-out).
+-- A pista de qual ligação está errada: o cliente 100135 JÁ é o dono do MTX-515, então MTX-512 -> 100135 parece
+-- o erro. Quem escolhe a ligação certa são os marts (regra confirmada em 12/12: manter só o 100128; continua
+-- sendo uma SUPOSIÇÃO a validar com o dono do de-para). Aqui o problema só fica VISÍVEL, nas duas colunas contadoras.
+-- Não há teste de unicidade aqui de propósito: ele FALHARIA por causa do MTX-512.
+--
+-- EXEMPLO (real): as linhas "MTX-512 -> 100128" e "MTX-512 -> 100135" saem com qtd_clientes_por_codigo_mtrix = 2.
+-- A linha "MTX-512 -> 100135" também sai com qtd_codigos_mtrix_por_cliente = 2 (o 100135 aparece com MTX-512 e MTX-515).
+config {
+  type: "table",
+  schema: "vct_trusted",
+  assertions: {
+    nonNull: ["cod_distribuidor_mtrix", "cod_cliente_sap", "data_ingestao", "data_processamento"]
+    // NÃO há teste de unicidade aqui de propósito: ele FALHARIA por causa do MTX-512 (problema conhecido).
+    // Esse teste entra depois, na camada de marts, quando a linha errada já tiver sido tratada.
+  }
+}
+
+WITH limpo AS (
+  SELECT
+    TRIM(cod_distribuidor_mtrix) AS cod_distribuidor_mtrix,
+    TRIM(cod_cliente_sap) AS cod_cliente_sap
+  FROM ${ref("vct_raw", "sh_de_para_distribuidor")}
+)
+
+SELECT
+  cod_distribuidor_mtrix,
+  cod_cliente_sap,
+  -- quantos clientes SAP este código MTrix tem; deveria ser sempre 1 (o MTX-512 mostra 2)
+  COUNT(*) OVER (PARTITION BY cod_distribuidor_mtrix) AS qtd_clientes_por_codigo_mtrix,
+  -- quantos códigos MTrix este cliente SAP tem; deveria ser sempre 1 (o 100135 mostra 2: MTX-512 e MTX-515)
+  COUNT(*) OVER (PARTITION BY cod_cliente_sap) AS qtd_codigos_mtrix_por_cliente,
+  -- quando o dado entrou no BigQuery: data de criação da tabela sh_de_para_distribuidor em vct_raw
+  (SELECT creation_time FROM vct_raw.INFORMATION_SCHEMA.TABLES WHERE table_name = 'sh_de_para_distribuidor') AS data_ingestao,
+  CURRENT_TIMESTAMP() AS data_processamento  -- quando ESTA tabela foi gerada
+FROM limpo

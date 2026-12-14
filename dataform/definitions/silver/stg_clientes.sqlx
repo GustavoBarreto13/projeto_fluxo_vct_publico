@@ -1,0 +1,31 @@
+-- Arquivo: definitions/silver/stg_clientes.sqlx
+--
+-- O QUE FAZ: cadastro de clientes do SAP (cada cliente é um distribuidor), só limpando espaços.
+-- GRÃO: um cliente  =>  chave cod_cliente_sap.
+--
+-- POR QUE (erro encontrado): este cadastro em si está correto (12 clientes, sem repetição), então aqui não há
+-- correção de dado. O erro está FORA dele: o cliente 100999 aparece em 9 notas (395 caixas, R$ 129.047,48) e NÃO
+-- existe neste cadastro. Se um INNER JOIN ligasse as notas a esta tabela, essas vendas
+-- SUMIRIAM. Por isso este arquivo só garante que o cadastro é confiável (código único e sem vazios); o tratamento
+-- ("NÃO MAPEADO", escolha confirmada em 12/12) fica nos marts.
+--
+-- EXEMPLO (real): a nota 908780 (13/07/2026, MAT3165, 32 caixas, R$ 13.031,22) é do cliente 100999. Procurar
+-- 100999 aqui não acha nada: sem regional e sem nome.
+config {
+  type: "table",
+  schema: "vct_trusted",
+  assertions: {
+    uniqueKey: ["cod_cliente_sap"],  // um código de cliente não pode aparecer 2 vezes
+    nonNull: ["cod_cliente_sap", "razao_social", "regional", "canal", "data_ingestao", "data_processamento"]
+  }
+}
+
+SELECT
+  TRIM(cod_cliente_sap) AS cod_cliente_sap,  -- código do cliente no SAP
+  TRIM(razao_social) AS razao_social,        -- nome da empresa
+  TRIM(regional) AS regional,                -- região de vendas (SP, Sul, MG...)
+  TRIM(canal) AS canal,                      -- tipo de cliente (todos "Distribuidor")
+  -- quando o dado entrou no BigQuery: data de criação da tabela sh_clientes_sap em vct_raw
+  (SELECT creation_time FROM vct_raw.INFORMATION_SCHEMA.TABLES WHERE table_name = 'sh_clientes_sap') AS data_ingestao,
+  CURRENT_TIMESTAMP() AS data_processamento  -- quando ESTA tabela foi gerada
+FROM ${ref("vct_raw", "sh_clientes_sap")}

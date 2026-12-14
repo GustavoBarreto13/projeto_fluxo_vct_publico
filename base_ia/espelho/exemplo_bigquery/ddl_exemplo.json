@@ -1,0 +1,140 @@
+{
+  "_aviso": [
+    "EXEMPLO ILUSTRATIVO escrito à mão. NÃO é saída de um BigQuery real; o DDL das colunas é simplificado.",
+    "Diferenças plantadas de propósito para mostrar o relatório: (1) vw_consulta_c_crescimento_estoque_2026 não existe; (2) tbl_mart_mensal sem partição; (3) stg_sell_in_numerada é tabela (o Dataform diz view); (4) tbl_teste_manual existe sem arquivo no Dataform."
+  ],
+  "objetos": [
+    {
+      "dataset": "vct_analytics",
+      "nome": "vw_consulta_a_sell_in_sell_out_2026_x_2025",
+      "table_type": "VIEW",
+      "ddl": "CREATE VIEW `projeto-exemplo.vct_analytics.vw_consulta_a_sell_in_sell_out_2026_x_2025` AS\nSELECT 1 AS coluna_de_exemplo;"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "vw_consulta_b_doh_set_2026",
+      "table_type": "VIEW",
+      "ddl": "CREATE VIEW `projeto-exemplo.vct_analytics.vw_consulta_b_doh_set_2026` AS\nSELECT 1 AS coluna_de_exemplo;"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_dim_calendario",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_dim_calendario`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_dim_distribuidor",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_dim_distribuidor`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_dim_produto",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_dim_produto`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_fct_sell_in",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_fct_sell_in`\n(\n  coluna_de_exemplo STRING\n)\nPARTITION BY DATE_TRUNC(mes_referencia, MONTH);"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_fct_sell_out_estoque",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_fct_sell_out_estoque`\n(\n  coluna_de_exemplo STRING\n)\nPARTITION BY DATE_TRUNC(mes_referencia, MONTH);"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_mart_mensal",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_mart_mensal`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_qrt_sell_out_ean_sem_cadastro",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_qrt_sell_out_ean_sem_cadastro`\n(\n  coluna_de_exemplo STRING\n)\nPARTITION BY DATE_TRUNC(mes_referencia, MONTH);"
+    },
+    {
+      "dataset": "vct_trusted",
+      "nome": "stg_clientes",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_trusted.stg_clientes`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_trusted",
+      "nome": "stg_de_para",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_trusted.stg_de_para`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_trusted",
+      "nome": "stg_produtos",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_trusted.stg_produtos`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_trusted",
+      "nome": "stg_sell_in",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_trusted.stg_sell_in`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_trusted",
+      "nome": "stg_sell_in_duplicatas_removidas",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_trusted.stg_sell_in_duplicatas_removidas`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_trusted",
+      "nome": "stg_sell_in_numerada",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_trusted.stg_sell_in_numerada`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_trusted",
+      "nome": "stg_sell_out",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_trusted.stg_sell_out`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_raw",
+      "nome": "sh_sell_in_sap",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_raw.sh_sell_in_sap`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_raw",
+      "nome": "sh_sell_out_mtrix",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_raw.sh_sell_out_mtrix`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_raw",
+      "nome": "sh_produtos",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_raw.sh_produtos`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_raw",
+      "nome": "sh_clientes_sap",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_raw.sh_clientes_sap`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_raw",
+      "nome": "sh_de_para_distribuidor",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_raw.sh_de_para_distribuidor`\n(\n  coluna_de_exemplo STRING\n);"
+    },
+    {
+      "dataset": "vct_analytics",
+      "nome": "tbl_teste_manual",
+      "table_type": "BASE TABLE",
+      "ddl": "CREATE TABLE `projeto-exemplo.vct_analytics.tbl_teste_manual`\n(\n  coluna_de_exemplo STRING\n);"
+    }
+  ]
+}

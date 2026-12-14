@@ -1,0 +1,56 @@
+# Arquivo: base_ia/agent_assets/metric_contracts/estoque_cx9l.yaml
+#
+# O QUE FAZ: contrato da métrica "estoque do distribuidor em Cx9L". Diz de onde vem, em que unidade está e,
+#   principalmente, COMO PODE SER SOMADA.
+#
+# POR QUE (erro que isto evita): estoque é uma foto do fim do mês, não um fluxo. Se o assistente somar o estoque
+#   de julho, agosto e setembro, ele conta a mesma garrafa três vezes. No exemplo abaixo (distribuidor Épsilon,
+#   produto Reservado Malbec) o estoque real de setembro é 7.862 garrafas; somando os três meses sairia 21.702
+#   garrafas, quase o triplo.
+#
+# EXEMPLO: "quanto estoque o Épsilon tem do Reservado Malbec?" -> 7.862 garrafas = 655,17 Cx9L (set/2026).
+#   O contrato manda usar o ÚLTIMO mês reportado. Nunca a soma dos meses.
+#
+# STATUS: PROPOSTO. Não implantado. O número do exemplo foi MEDIDO nos CSVs do case.
+
+id: estoque_cx9l
+nome: "Estoque do distribuidor em Cx9L"
+aliases: ["estoque", "stock", "inventário do distribuidor", "quanto tem em estoque", "cobertura (numerador)"]
+nota: estoque-cx9l                     # nota da métrica (as duas camadas se citam)
+nota_regra: estoque-nao-soma-entre-meses
+nota_calculo: conversao-cx9l
+status: tem_todo                        # A CONFIRMAR: o MTrix reporta o estoque do FIM do mês? (ver TODO.md E-01)
+
+fonte:
+  tabela: tbl_mart_mensal
+  coluna: estoque_cx9l
+  tabela_detalhe: tbl_fct_sell_out_estoque
+  coluna_detalhe: cx9l_estoque
+unidade: "Cx9L (caixa de 9 litros)"
+unidade_alternativa: "garrafas (estoque_final_garrafas)"
+grao_da_linha: "mês x distribuidor x produto"
+
+agregacao:
+  # Somar é permitido apenas ENTRE distribuidores e/ou produtos, dentro do MESMO mês.
+  entre_distribuidores_e_produtos_no_mesmo_mes: SUM
+  entre_meses: ULTIMO_MES              # vale o último mês disponível no período pedido
+  media_entre_meses: PROIBIDA          # use o DOH (cobertura em dias), que já considera a venda
+
+filtros_obrigatorios:
+  - "mes_referencia = (último mês com sell-out reportado para o distribuidor)"
+  - "estoque_cx9l IS NOT NULL"
+
+regras_de_resposta:
+  - "Sempre informar o mês de referência do estoque (ex.: set/2026) e a unidade (Cx9L ou garrafas)."
+  - "Último mês disponível no MTrix: setembro/2026. Se a pessoa pedir 'hoje' ou 'outubro', avisar que o dado é de setembro."
+  - "Se o distribuidor não reportou o mês pedido, dizer isso. Não preencher com o mês anterior em silêncio."
+  - "Se o distribuidor for 'NÃO MAPEADO', avisar que o estoque não pertence a um distribuidor conhecido."
+
+certificada: estoque_distribuidor_produto   # consulta pronta em certified_queries/
+
+exemplo_medido:
+  distribuidor: "Épsilon Vinhos do Sul (MTX-512)"
+  produto: "MAT3055 Reservado Malbec 750 ml"
+  estoque_final_garrafas: {"2026-07": 6530, "2026-08": 7310, "2026-09": 7862}
+  resposta_certa: "7.862 garrafas = 655,17 Cx9L (setembro/2026)"
+  resposta_errada_da_soma: "21.702 garrafas"

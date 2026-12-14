@@ -1,0 +1,173 @@
+# Arquivo: dataform/automacao/workflow_carga_raw.yaml
+#
+# O QUE FAZ: versão CURTA do fluxo diário (Cloud Workflows do Google Cloud). Faz só 3 coisas, nesta ordem:
+#   1) VALIDA o arquivo que caiu no bucket (pasta, data, nome e tipo .csv);
+#   2) COPIA o CSV, sem alterar nada, para a tabela certa do vct_raw (sh_*), com carga tudo-ou-nada;
+#   3) AVISA: grava um log de sucesso (com o número de linhas) ou um log de ERRO que começa com [ALERTA-VCT]
+#      (etiqueta fixa para o filtro do alerta por e-mail do Cloud Monitoring achar a mensagem).
+# NÃO faz (ainda): tabelas de controle, espera pelos dois arquivos do dia, chamada ao Dataform. O processamento
+# fica a cargo do Dataform, por horário fixo ou como passo seguinte deste fluxo (proposta).
+#
+# POR QUE (erro que isto evita): arquivo com colunas a mais/a menos, linha quebrada ou nome fora do padrão
+# NÃO pode entrar no raw e estragar o que já estava certo. Por isso: (a) o nome é conferido antes; (b) a carga
+# falha INTEIRA se houver qualquer linha fora do padrão (maxBadRecords 0); (c) a tabela precisa já existir
+# (CREATE_NEVER), então um nome desconhecido nunca cria tabela solta.
+#
+# EXEMPLO: cai gs://BUCKET/entrada/2026-12-14/sell_in_sap.csv -> passa na validação -> vai para vct_raw.sh_sell_in_sap
+# (as linhas antigas são substituídas pelas do arquivo) -> log "Carga OK ... 8806 linhas". Já entrada/teste.csv
+# -> ignorado, nada é carregado. E um sell_in_sap.csv com uma coluna a mais -> a carga falha, o raw antigo fica
+# intacto e sai um log de ERRO.
+#
+# SUPOSIÇÕES (A CONFIRMAR com o time de dados Global): (1) cada arquivo é um retrato COMPLETO (por isso a carga SUBSTITUI a tabela);
+# (2) nome = entrada/AAAA-MM-DD/<fonte>.csv, UTF-8, mesmas colunas e ordem dos CSVs atuais.
+# LIMITE CONHECIDO: o BigQuery confere a QUANTIDADE e o TIPO das colunas (aqui tudo é texto), mas NÃO confere o NOME
+# das colunas no cabeçalho. Coluna trocada de lugar com o mesmo total passaria.
+#
+# STATUS: ESCRITO EM 13/12, NÃO IMPLANTADO E NÃO TESTADO no Google Cloud. Comentários em YAML começam com "#".
+
+main:
+  params: [evento]   # o Eventarc entrega aqui o aviso "arquivo novo": evento.data.bucket e evento.data.name
+  steps:
+    # ---------- preparar as variáveis ----------
+    - iniciar:
+        assign:
+          - projeto: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}   # projeto onde o workflow roda (o Google preenche sozinho)
+          - local_bq: "US"                                       # região dos datasets vct_* (a mesma em que foram criados)
+          - bucket: ${evento.data.bucket}                        # nome do bucket que recebeu o arquivo
+          - objeto: ${evento.data.name}                          # caminho do arquivo, ex.: entrada/2026-12-14/sell_in_sap.csv
+          - uri: ${"gs://" + evento.data.bucket + "/" + evento.data.name}   # endereço completo, que o BigQuery sabe ler
+          # de qual arquivo para qual tabela do raw (a mesma lista do declaracoes_raw.js)
+          - tabelas_por_fonte:
+              sell_in_sap: sh_sell_in_sap
+              sell_out_mtrix: sh_sell_out_mtrix
+              produtos: sh_produtos
+              clientes_sap: sh_clientes_sap
+              de_para_distribuidor: sh_de_para_distribuidor
+
+    # ---------- 1) VALIDAR o arquivo ----------
+    - separar_caminho:
+        assign:
+          - partes: ${text.split(objeto, "/")}   # ["entrada", "2026-12-14", "sell_in_sap.csv"]
+    - validar_pasta:
+        switch:
+          # tem que ser exatamente entrada/<data>/<arquivo>; qualquer outra coisa do bucket é ignorada
+          - condition: ${len(partes) != 3 or partes[0] != "entrada"}
+            next: ignorar
+    - validar_data:
+        switch:
+          # a pasta do meio precisa parecer uma data AAAA-MM-DD (ex.: 2026-12-14)
+          - condition: ${not text.match_regex(partes[1], "^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$")}
+            next: ignorar
+    - separar_nome:
+        assign:
+          - nome_arquivo: ${text.split(partes[2], ".")}   # ["sell_in_sap", "csv"]
+    - validar_nome:
+        switch:
+          # precisa ter exatamente "nome.csv"
+          - condition: ${len(nome_arquivo) != 2 or nome_arquivo[1] != "csv"}
+            next: ignorar
+          # e o nome precisa ser uma das 5 fontes conhecidas (senão não sabemos para qual tabela vai)
+          - condition: ${not (nome_arquivo[0] in tabelas_por_fonte)}
+            next: ignorar
+    - definir_destino:
+        assign:
+          - fonte: ${nome_arquivo[0]}                 # ex.: sell_in_sap
+          - tabela_destino: ${tabelas_por_fonte[fonte]}   # ex.: sh_sell_in_sap
+    - ir_para_carga:
+        next: carregar_com_protecao
+
+    # arquivo fora do padrão: só registra e encerra, sem carregar nada
+    - ignorar:
+        call: sys.log
+        args:
+          severity: WARNING
+          text: '${"Arquivo ignorado (fora do padrão entrada/AAAA-MM-DD/fonte.csv): " + objeto}'
+    - encerrar_ignorado:
+        return: "IGNORADO"
+
+    # ---------- 2) COPIAR para o vct_raw (se der erro em qualquer passo de dentro, cai no "except") ----------
+    - carregar_com_protecao:
+        try:
+          steps:
+            - carregar:
+                call: googleapis.bigquery.v2.jobs.insert   # pede ao BigQuery um "job de carga" (uma tarefa de importar arquivo)
+                args:
+                  projectId: ${projeto}
+                  body:
+                    jobReference:
+                      location: ${local_bq}
+                    configuration:
+                      load:
+                        sourceUris:
+                          - ${uri}                  # de onde ler: o CSV do bucket
+                        destinationTable:
+                          projectId: ${projeto}
+                          datasetId: vct_raw        # para onde ir: a camada raw...
+                          tableId: ${tabela_destino}   # ...na tabela da fonte (sh_*)
+                        sourceFormat: CSV
+                        skipLeadingRows: 1          # pula a primeira linha (o cabeçalho)
+                        fieldDelimiter: ","
+                        encoding: UTF-8
+                        writeDisposition: WRITE_TRUNCATE   # substitui o conteúdo (retrato completo; reprocessar não duplica)
+                        createDisposition: CREATE_NEVER    # a tabela já tem que existir (não cria tabela solta)
+                        maxBadRecords: 0            # qualquer linha fora do padrão derruba a carga inteira
+                        allowJaggedRows: false      # linha com menos colunas que o esperado = erro
+                        allowQuotedNewlines: false  # quebra de linha dentro de campo = erro
+                result: job_carga
+            - esperar_carga:
+                call: esperar_job
+                args:
+                  projeto: ${projeto}
+                  job_id: ${job_carga.jobReference.jobId}
+                  local: ${local_bq}
+                result: carga_concluida
+            # ---------- 3a) AVISAR: sucesso ----------
+            - avisar_sucesso:
+                call: sys.log
+                args:
+                  severity: INFO
+                  text: '${"Carga OK: " + uri + " -> vct_raw." + tabela_destino + " (" + carga_concluida.statistics.load.outputRows + " linhas)"}'
+            - encerrar_sucesso:
+                return: "CARREGADO"
+        except:
+          as: erro
+          steps:
+            # ---------- 3b) AVISAR: falha ----------
+            - avisar_falha:
+                call: sys.log
+                args:
+                  severity: ERROR   # um alerta no Cloud Monitoring baseado em log ERROR envia e-mail/Chat
+                  text: '${"[ALERTA-VCT] FALHA na carga de " + uri + " para vct_raw." + tabela_destino + ": " + json.encode_to_string(erro)}'
+            - falhar:
+                raise: ${erro}   # marca a execução do workflow como falha (o raw antigo continua intacto)
+
+# ============================================================================
+# Sub-rotina (chamada acima)
+# ============================================================================
+
+# Espera um job do BigQuery terminar (olha o estado a cada 5 s) e falha se ele terminou com erro.
+esperar_job:
+  params: [projeto, job_id, local]
+  steps:
+    - consultar_job:
+        call: googleapis.bigquery.v2.jobs.get
+        args:
+          projectId: ${projeto}
+          jobId: ${job_id}
+          location: ${local}
+        result: job
+    - verificar_estado:
+        switch:
+          - condition: ${job.status.state == "DONE"}   # terminou (com sucesso ou com erro)
+            next: conferir_erro
+    - aguardar:
+        call: sys.sleep
+        args:
+          seconds: 5
+        next: consultar_job   # ainda rodando: espera e pergunta de novo
+    - conferir_erro:
+        switch:
+          - condition: ${map.get(job.status, "errorResult") != null}
+            raise: ${job.status.errorResult}   # ex.: coluna a mais, linha malformada
+    - devolver_job:
+        return: ${job}

@@ -1,0 +1,34 @@
+-- Arquivo: definitions/gold/tbl_qrt_sell_out_ean_sem_cadastro.sqlx
+--
+-- O QUE FAZ: guarda as linhas do sell-out cujo código de barras (EAN) não existe no cadastro de produtos. É uma
+-- tabela de QUARENTENA: o dado fica guardado e visível, mas FORA das contas em Cx9L.
+-- GRÃO: o mesmo do stg_sell_out (mês x distribuidor MTrix x EAN).
+--
+-- POR QUE (erro encontrado): o MTrix reporta o EAN 7891234500017 (só no MTX-500, de março a
+-- setembro/2026: 7 linhas, 3.912 garrafas), mas ele não está em produtos. Sem o produto não se sabe o volume em ml e,
+-- portanto, não dá para converter para Cx9L. Supor 750 ml seria um chute (daria ~326 Cx9L). Decisão confirmada:
+-- quarentena. Assim nenhuma linha some em silêncio: 4.314 do staging = 4.307 em tbl_fct_sell_out_estoque + 7 aqui, e o
+-- tamanho do problema (3.912 garrafas) pode ser dito em voz alta na reunião.
+--
+-- EXEMPLO (real): a linha "2026-03 | MTX-500 | 7891234500017 | 648 garrafas vendidas | 432 em estoque" está aqui
+-- e não aparece em tbl_fct_sell_out_estoque.
+-- PARTIÇÃO: por mês (coluna mes_referencia). Filtrar o mês na consulta (WHERE mes_referencia BETWEEN ...) faz o
+-- BigQuery ler só essas partições. Com poucos dados hoje (menos de 1 MB) o ganho é pequeno; é o desenho que escala.
+-- Partições esperadas com os dados atuais: 7 (uma por mês com dados).
+config {
+  type: "table",
+  schema: "vct_analytics",
+  bigquery: {
+    // PARTIÇÃO: o BigQuery guarda a tabela em "gavetas" por mês (uma gaveta = uma partição). Consulta que filtra
+    // o mês lê só as gavetas necessárias, e isso reduz o custo. DATE_TRUNC(..., MONTH) = gaveta mensal (não diária).
+    partitionBy: "DATE_TRUNC(mes_referencia, MONTH)"
+  }
+}
+
+SELECT
+  s.* EXCEPT (data_processamento),  -- todas as colunas do staging, menos esta (a nossa vem logo abaixo, com a hora desta tabela)
+  'EAN sem cadastro em produtos' AS motivo,
+  CURRENT_TIMESTAMP() AS data_processamento
+FROM ${ref("stg_sell_out")} AS s
+LEFT JOIN ${ref("tbl_dim_produto")} AS p ON s.ean = p.ean
+WHERE p.ean IS NULL  -- LEFT JOIN + "não achou par" = os EANs sem cadastro

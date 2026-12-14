@@ -1,0 +1,71 @@
+-- Arquivo: definitions/gold/tbl_dim_distribuidor.sqlx
+--
+-- O QUE FAZ: cria UMA linha por distribuidor de verdade (12) e liga, na mesma linha, o código do SAP e o do MTrix.
+-- Cria também uma linha especial "NÃO MAPEADO" (chave 0) para receber o que não tem dono.
+-- GRÃO: um distribuidor  =>  chave distribuidor_sk (chave nossa, um número).
+--
+-- POR QUE (erros encontrados):
+--   (1) O MTX-512 está ligado a DOIS clientes no de-para (100128 e 100135). Num JOIN, o sell-out dele seria contado
+--       em DOBRO. Regra (confirmada em 12/12; continua sendo uma SUPOSIÇÃO a validar com o
+--       dono do de-para): mantém a ligação do cliente que NÃO é dono de outro código. O 100135 já é do MTX-515, então
+--       sobra MTX-512 -> 100128.
+--   (2) O cliente 100999 (notas do SAP) e o distribuidor MTX-599 (MTrix) não existem nos cadastros (problemas 3 e 5).
+--       Descartá-los apagaria venda real (R$ 129 mil e 10.734 garrafas). Decisões confirmadas: eles caem
+--       na linha "NÃO MAPEADO" (chave 0), o volume continua nos totais e o problema fica visível.
+--   Por que uma chave nossa (distribuidor_sk) e não o código do SAP: o de-para é instável e tem erro; os fatos
+--   guardam a chave nossa, então, se um código mudar, só esta tabela muda.
+--
+-- EXEMPLO: MTX-512 vira a linha distribuidor_sk = 5 (cliente 100128, "Épsilon Vinhos do Sul", regional Sul).
+-- A linha "MTX-512 -> 100135" do de-para é descartada aqui (só aqui, e por regra escrita), e MTX-515 -> 100135 fica.
+-- Nota: a chave é a posição do cliente na ordem do código SAP (1 a 12). Num ambiente de produção, ela seria gravada
+-- numa tabela para nunca mudar; aqui, como são 12 clientes fixos, a ordem basta.
+config {
+  type: "table",
+  schema: "vct_analytics",
+  assertions: {
+    uniqueKey: ["distribuidor_sk"],
+    nonNull: ["distribuidor_sk", "nome_distribuidor", "regional", "is_nao_mapeado", "data_processamento"],
+    // só a linha sintética NÃO MAPEADO pode ficar sem data_ingestao (ela não veio de nenhum arquivo)
+    rowConditions: ["is_nao_mapeado OR data_ingestao IS NOT NULL"]
+  }
+}
+
+WITH de_para_valido AS (
+  -- Aplica a regra de ligação única: fica a ligação em que o código MTrix tem só 1 cliente, OU o cliente tem só 1 código MTrix.
+  -- MTX-512 -> 100128: o 100128 só tem 1 código  => fica.
+  -- MTX-512 -> 100135: o 100135 tem 2 códigos E o MTX-512 tem 2 clientes  => sai.
+  SELECT cod_distribuidor_mtrix, cod_cliente_sap, data_ingestao
+  FROM ${ref("stg_de_para")}
+  WHERE qtd_clientes_por_codigo_mtrix = 1 OR qtd_codigos_mtrix_por_cliente = 1
+),
+
+reais AS (
+  SELECT
+    ROW_NUMBER() OVER (ORDER BY c.cod_cliente_sap) AS distribuidor_sk,  -- 1, 2, 3... na ordem do código SAP
+    c.cod_cliente_sap,
+    d.cod_distribuidor_mtrix,
+    c.razao_social AS nome_distribuidor,
+    c.regional,
+    c.canal,
+    FALSE AS is_nao_mapeado,
+    -- a data mais recente entre as duas fontes que formam esta linha; COALESCE evita perder a data se faltar o de-para
+    GREATEST(c.data_ingestao, COALESCE(d.data_ingestao, c.data_ingestao)) AS data_ingestao
+  FROM ${ref("stg_clientes")} AS c
+  LEFT JOIN de_para_valido AS d ON c.cod_cliente_sap = d.cod_cliente_sap  -- LEFT: cliente sem código MTrix não some
+)
+
+SELECT *, CURRENT_TIMESTAMP() AS data_processamento FROM reais
+
+UNION ALL
+
+-- A linha "NÃO MAPEADO" (chave 0): recebe o cliente 100999 e o MTX-599. As colunas seguem a mesma ordem acima.
+SELECT
+  0 AS distribuidor_sk,
+  CAST(NULL AS STRING) AS cod_cliente_sap,
+  CAST(NULL AS STRING) AS cod_distribuidor_mtrix,
+  'NÃO MAPEADO' AS nome_distribuidor,
+  'NÃO MAPEADO' AS regional,
+  CAST(NULL AS STRING) AS canal,
+  TRUE AS is_nao_mapeado,
+  CAST(NULL AS TIMESTAMP) AS data_ingestao,  -- linha criada por nós; não veio de arquivo
+  CURRENT_TIMESTAMP() AS data_processamento

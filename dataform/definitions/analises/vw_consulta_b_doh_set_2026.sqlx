@@ -1,0 +1,105 @@
+-- Arquivo: definitions/analises/vw_consulta_b_doh_set_2026.sqlx
+--
+-- CONSULTA (b) DO CASE: DOH (Days On Hand, cobertura de estoque) no fim de setembro/2026, por distribuidor e marca.
+-- Pergunta de negócio: "Se cada distribuidor continuar vendendo nesse ritmo, em quantos dias o estoque acaba?"
+--
+-- O QUE FAZ: pega o estoque do fim de set/2026, calcula o ritmo de venda por dia (jul a set) e divide um pelo outro.
+-- GRÃO: um DISTRIBUIDOR x uma MARCA  =>  chave distribuidor_sk + marca.
+--
+-- A REGRA (ainda A CONFIRMAR):
+--   DOH = estoque de set/2026 / ( venda de jul+ago+set / dias dos meses em que o distribuidor REPORTOU )
+--   tudo em Cx9L; SOMA primeiro (distribuidor x marca) e DIVIDE depois (nunca média de DOHs).
+--
+-- POR QUE (erros encontrados):
+--   (1) Mês faltante: a Teta Bebidas Nordeste (MTX-521) não reportou agosto/2026. Se agosto valesse zero, o ritmo cairia e o
+--       DOH ficaria falsamente alto. Por isso o divisor soma só os dias dos meses reportados (61 dias em vez de 92 para ela).
+--   (2) Garrafas de 375 ml e de 750 ml: em garrafas não dá para somar nem comparar; por isso tudo está em Cx9L.
+--   (3) Venda zero: dividir por zero daria "infinito". SAFE_DIVIDE devolve vazio e a coluna leitura mostra "sem giro".
+--   (4) Linhas sem cadastro (MTX-599, "NÃO MAPEADO") continuam aparecendo, marcadas; já o EAN 7891234500017 (7 linhas, 3.912 garrafas
+--       do MTX-500) está em quarentena (tbl_qrt_...) e NÃO entra aqui: o estoque e a venda do MTX-500 ficam um pouco subestimados.
+--
+-- EXEMPLO (real): Zeta Atacadista, marca Trivento Reserve: estoque set/26 = 22,583 Cx9L; venda jul-set = 138,5 Cx9L em 92 dias
+-- (1,505 Cx9L/dia)  =>  DOH = 22,583 / 1,505 = 15,0 dias (o menor da base).
+-- Valores esperados (MEDIDO nos CSVs): 96 linhas; estoque total de set/26 = 43.435,417 Cx9L; nenhuma linha sem giro;
+-- só a Teta Bebidas Nordeste tem dias <> 92 (61).
+--
+-- COMO AJUSTAR AO VIVO:
+--   "janela de 2 meses"   => mude a lista de meses (as duas datas do BETWEEN em venda e dias); os dias se recalculam sozinhos
+--   "outro mês de estoque" => troque DATE '2026-09-01' (e a janela de venda, para terminar no mesmo mês)
+--   "só uma regional"     => WHERE regional = 'Sul' no SELECT final
+--   "os 5 piores"         => ORDER BY doh_dias DESC LIMIT 5 (ao consultar a view)
+config {
+  type: "view",
+  schema: "vct_analytics",
+  assertions: {
+    uniqueKey: ["distribuidor_sk", "marca"],
+    nonNull: ["distribuidor_sk", "marca", "estoque_cx9l"]
+  }
+}
+
+WITH estoque AS (
+  -- Passo 1: foto do estoque no fim de setembro (soma dos produtos da marca, por distribuidor)
+  SELECT
+    distribuidor_sk,
+    marca,
+    SUM(estoque_cx9l) AS estoque_cx9l
+  FROM ${ref("tbl_mart_mensal")}
+  WHERE mes_referencia = DATE '2026-09-01'  -- filtro na coluna de partição
+    AND estoque_cx9l IS NOT NULL            -- linhas só com sell-in (sem estoque) ficam de fora
+  GROUP BY distribuidor_sk, marca
+),
+
+venda AS (
+  -- Passo 2: quanto cada distribuidor vendeu da marca nos 3 últimos meses (jul, ago, set)
+  SELECT
+    distribuidor_sk,
+    marca,
+    SUM(sell_out_cx9l) AS venda_3m_cx9l
+  FROM ${ref("tbl_mart_mensal")}
+  WHERE mes_referencia BETWEEN DATE '2026-07-01' AND DATE '2026-09-01'
+  GROUP BY distribuidor_sk, marca
+),
+
+meses_reportados AS (
+  -- Passo 3: em quais meses cada distribuidor REPORTOU sell-out (qualquer produto). Mês sem reporte não conta no divisor.
+  SELECT DISTINCT distribuidor_sk, mes_referencia
+  FROM ${ref("tbl_mart_mensal")}
+  WHERE mes_referencia BETWEEN DATE '2026-07-01' AND DATE '2026-09-01'
+    AND sell_out_cx9l IS NOT NULL
+),
+
+dias AS (
+  -- Passo 4: soma os dias reais desses meses (jul = 31, ago = 31, set = 30). O dim_calendario já traz dias_no_mes.
+  SELECT
+    r.distribuidor_sk,
+    COUNT(*) AS meses_reportados,
+    SUM(c.dias_no_mes) AS dias_considerados
+  FROM meses_reportados AS r
+  JOIN ${ref("tbl_dim_calendario")} AS c ON r.mes_referencia = c.data
+  GROUP BY r.distribuidor_sk
+)
+
+-- Passo 5: junta tudo e divide. LEFT JOIN: um distribuidor com estoque mas sem venda continua na lista.
+SELECT
+  e.distribuidor_sk,
+  d.nome_distribuidor,
+  d.regional,
+  d.is_nao_mapeado,
+  e.marca,
+  e.estoque_cx9l,
+  v.venda_3m_cx9l,
+  x.meses_reportados,
+  x.dias_considerados,
+  -- DOH = estoque / (venda / dias). O SAFE_DIVIDE de dentro dá vazio se não houver dias; o de fora, se a venda for 0.
+  SAFE_DIVIDE(e.estoque_cx9l, SAFE_DIVIDE(v.venda_3m_cx9l, x.dias_considerados)) AS doh_dias,
+  CASE
+    WHEN x.dias_considerados IS NULL THEN 'sem sell-out reportado na janela'
+    WHEN COALESCE(v.venda_3m_cx9l, 0) = 0 THEN 'sem giro'  -- estoque parado: DOH indefinido (não é infinito nem zero)
+    WHEN x.dias_considerados < 92 THEN 'meses faltantes: dias só dos meses reportados'
+    ELSE 'ok'
+  END AS leitura,
+  CURRENT_TIMESTAMP() AS data_processamento
+FROM estoque AS e
+LEFT JOIN venda AS v USING (distribuidor_sk, marca)
+LEFT JOIN dias AS x USING (distribuidor_sk)
+JOIN ${ref("tbl_dim_distribuidor")} AS d USING (distribuidor_sk)

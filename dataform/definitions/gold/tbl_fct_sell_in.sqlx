@@ -1,0 +1,55 @@
+-- Arquivo: definitions/gold/tbl_fct_sell_in.sqlx
+--
+-- O QUE FAZ: tabela de FATOS do sell-in: cada item de nota fiscal, ligado ao distribuidor e ao produto e já
+-- convertido para Cx9L (coluna cx9l). Devolução continua negativa.
+-- GRÃO: um ITEM de nota fiscal  =>  chave num_nf + item_nf.
+--
+-- POR QUE (erros encontrados):
+--   (1) Cliente 100999 sem cadastro: 9 notas, 395 caixas, R$ 129.047,48. Um INNER JOIN com os
+--       distribuidores faria essas vendas SUMIREM. Por isso o JOIN é LEFT e o que não achar par recebe a chave 0
+--       ("NÃO MAPEADO"). O volume fica nos totais.
+--   (2) Caixas de tamanhos diferentes: o Cx9L é calculado com o coeficiente do tbl_dim_produto (regra num lugar só).
+--   (3) Devolução: fica negativa, também em Cx9L. Nunca se usa valor absoluto (abs), senão a
+--       devolução SOMARIA como venda.
+--
+-- EXEMPLO (real): a nota 908780 (13/07/2026, cliente 100999, MAT3165, 32 caixas de 6 garrafas de 750 ml) vira
+-- 32 x 0,5 = 16 Cx9L com distribuidor_sk = 0. Já a devolução da nota 908773 (-8 caixas do mesmo produto) vira -4 Cx9L.
+-- PARTIÇÃO: por mês (coluna mes_referencia). Filtrar o mês na consulta (WHERE mes_referencia BETWEEN ...) faz o
+-- BigQuery ler só essas partições. Com poucos dados hoje (menos de 1 MB) o ganho é pequeno; é o desenho que escala.
+-- Partições esperadas com os dados atuais: 22 (uma por mês com dados).
+config {
+  type: "table",
+  schema: "vct_analytics",
+  bigquery: {
+    // PARTIÇÃO: o BigQuery guarda a tabela em "gavetas" por mês (uma gaveta = uma partição). Consulta que filtra
+    // o mês lê só as gavetas necessárias, e isso reduz o custo. DATE_TRUNC(..., MONTH) = gaveta mensal (não diária).
+    partitionBy: "DATE_TRUNC(mes_referencia, MONTH)"
+  },
+  assertions: {
+    uniqueKey: ["num_nf", "item_nf"],
+    // cx9l vazio = produto sem cadastro ou conversão que falhou; distribuidor_sk nunca é vazio (no pior caso é 0)
+    nonNull: ["num_nf", "item_nf", "data_faturamento", "mes_referencia", "distribuidor_sk", "cod_material",
+              "cx9l", "data_ingestao", "data_processamento"],
+    // sinal coerente: devolução negativa, venda positiva (também em Cx9L)
+    rowConditions: ["(is_devolucao AND cx9l < 0) OR (NOT is_devolucao AND cx9l > 0)"]
+  }
+}
+
+SELECT
+  s.num_nf,
+  s.item_nf,
+  s.data_faturamento,
+  DATE_TRUNC(s.data_faturamento, MONTH) AS mes_referencia,  -- 1º dia do mês; junta com o calendário e com o sell-out
+  COALESCE(d.distribuidor_sk, 0) AS distribuidor_sk,        -- 0 = NÃO MAPEADO (caso do cliente 100999)
+  s.cod_cliente_sap,
+  s.cod_material,
+  s.tipo_doc,
+  s.is_devolucao,
+  s.qtd_caixas,
+  s.valor_liquido_brl,
+  s.qtd_caixas * p.cx9l_por_caixa AS cx9l,                  -- caixas x (garrafas por caixa x ml / 9000); mantém o sinal
+  s.data_ingestao,                                          -- vem do staging
+  CURRENT_TIMESTAMP() AS data_processamento                 -- quando ESTA tabela foi gerada
+FROM ${ref("stg_sell_in")} AS s
+LEFT JOIN ${ref("tbl_dim_distribuidor")} AS d ON s.cod_cliente_sap = d.cod_cliente_sap  -- LEFT: não perde o 100999
+LEFT JOIN ${ref("tbl_dim_produto")} AS p ON s.cod_material = p.cod_material               -- LEFT: se faltar produto, cx9l fica vazio e o teste acusa

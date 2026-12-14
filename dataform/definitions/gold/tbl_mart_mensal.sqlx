@@ -1,0 +1,92 @@
+-- Arquivo: definitions/gold/tbl_mart_mensal.sqlx
+--
+-- O QUE FAZ: junta, no MESMO grão, o sell-in, o sell-out e o estoque, tudo em Cx9L, já com região, marca e as marcas
+-- de período. É a tabela de onde saem as 3 consultas do case.
+-- GRÃO: um MÊS x um distribuidor x um produto  =>  chave mes_referencia + distribuidor_sk + cod_material.
+--
+-- POR QUE (erros encontrados):
+--   (1) Os dois fatos têm grãos diferentes: o sell-in é por nota fiscal (vários por mês) e o sell-out é por mês. Juntar
+--       os dois direto DUPLICARIA números (fan-out). Por isso o sell-in é SOMADO ao mês ANTES de juntar.
+--   (2) Há meses em que só um dos lados existe: outubro/2026 só tem sell-in (o MTrix acaba em setembro) e o MTX-521
+--       não reportou agosto/2026. Por isso o JOIN é FULL OUTER (não perde nenhum lado) e a ausência fica
+--       como VAZIO, não como zero: "não reportou" é diferente de "vendeu zero", e zerar distorceria o DOH.
+--   (3) Estoque não se soma entre meses (semi-aditivo): aqui ele aparece por mês; quem consultar deve usar um mês só.
+--   (4) Linhas "NÃO MAPEADO" (chave 0) misturam o cliente 100999 (sell-in) com o MTX-599 (sell-out): não faz sentido
+--       compará-los; use is_nao_mapeado para separar.
+--
+-- EXEMPLO (real): a nota 900991 (61 caixas de MAT3121, março/2025, cliente 100128) soma 30,5 Cx9L na linha
+-- (2025-03-01, distribuidor_sk 5, MAT3121). Se o MTrix também reportou esse mês, o sell_out_cx9l da MESMA linha vem
+-- preenchido; se não, fica vazio.
+-- PARTIÇÃO: por mês (coluna mes_referencia). Filtrar o mês na consulta (WHERE mes_referencia BETWEEN ...) faz o
+-- BigQuery ler só essas partições. Com poucos dados hoje (menos de 1 MB) o ganho é pequeno; é o desenho que escala.
+-- Partições esperadas com os dados atuais: 22 (uma por mês com dados).
+config {
+  type: "table",
+  schema: "vct_analytics",
+  bigquery: {
+    // PARTIÇÃO: o BigQuery guarda a tabela em "gavetas" por mês (uma gaveta = uma partição). Consulta que filtra
+    // o mês lê só as gavetas necessárias, e isso reduz o custo. DATE_TRUNC(..., MONTH) = gaveta mensal (não diária).
+    partitionBy: "DATE_TRUNC(mes_referencia, MONTH)"
+  },
+  assertions: {
+    uniqueKey: ["mes_referencia", "distribuidor_sk", "cod_material"],
+    nonNull: ["mes_referencia", "distribuidor_sk", "cod_material", "regional", "marca", "data_processamento"]
+  }
+}
+
+WITH sell_in_mes AS (
+  -- Passo 1: soma as notas fiscais por mês (muda o grão de "nota" para "mês" ANTES de juntar)
+  SELECT
+    mes_referencia, distribuidor_sk, cod_material,
+    SUM(qtd_caixas) AS sell_in_caixas,
+    SUM(cx9l) AS sell_in_cx9l,
+    SUM(valor_liquido_brl) AS sell_in_valor_brl,
+    MAX(data_ingestao) AS data_ingestao
+  FROM ${ref("tbl_fct_sell_in")}
+  GROUP BY mes_referencia, distribuidor_sk, cod_material
+),
+
+sell_out_mes AS (
+  -- Passo 2: o sell-out já é mensal; só soma caso dois códigos MTrix caiam na mesma chave (ex.: dois "não mapeados")
+  SELECT
+    mes_referencia, distribuidor_sk, cod_material,
+    SUM(qtd_vendida_garrafas) AS sell_out_garrafas,
+    SUM(cx9l_vendido) AS sell_out_cx9l,
+    SUM(cx9l_estoque) AS estoque_cx9l,
+    MAX(data_ingestao) AS data_ingestao
+  FROM ${ref("tbl_fct_sell_out_estoque")}
+  GROUP BY mes_referencia, distribuidor_sk, cod_material
+),
+
+juntos AS (
+  -- Passo 3: junta os dois lados. FULL OUTER = fica tudo que existe em qualquer um dos lados.
+  SELECT
+    COALESCE(i.mes_referencia, o.mes_referencia) AS mes_referencia,
+    COALESCE(i.distribuidor_sk, o.distribuidor_sk) AS distribuidor_sk,
+    COALESCE(i.cod_material, o.cod_material) AS cod_material,
+    i.sell_in_caixas, i.sell_in_cx9l, i.sell_in_valor_brl,
+    o.sell_out_garrafas, o.sell_out_cx9l, o.estoque_cx9l,
+    -- a data de ingestão mais recente entre os dois lados (COALESCE cobre o caso de só um lado existir)
+    GREATEST(COALESCE(i.data_ingestao, o.data_ingestao), COALESCE(o.data_ingestao, i.data_ingestao)) AS data_ingestao
+  FROM sell_in_mes AS i
+  FULL OUTER JOIN sell_out_mes AS o
+    ON i.mes_referencia = o.mes_referencia
+   AND i.distribuidor_sk = o.distribuidor_sk
+   AND i.cod_material = o.cod_material
+)
+
+-- Passo 4: acrescenta calendário, distribuidor e produto (descrições para filtrar e agrupar nas consultas)
+SELECT
+  j.mes_referencia,
+  c.ano_mes, c.ano, c.mes,
+  c.is_periodo_comparavel, c.is_mes_parcial,
+  j.distribuidor_sk, d.cod_cliente_sap, d.nome_distribuidor, d.regional, d.is_nao_mapeado,
+  j.cod_material, p.marca, p.cepa,
+  j.sell_in_caixas, j.sell_in_cx9l, j.sell_in_valor_brl,
+  j.sell_out_garrafas, j.sell_out_cx9l, j.estoque_cx9l,
+  j.data_ingestao,
+  CURRENT_TIMESTAMP() AS data_processamento
+FROM juntos AS j
+LEFT JOIN ${ref("tbl_dim_calendario")} AS c ON j.mes_referencia = c.data  -- o calendário tem o dia 1 de cada mês
+LEFT JOIN ${ref("tbl_dim_distribuidor")} AS d ON j.distribuidor_sk = d.distribuidor_sk
+LEFT JOIN ${ref("tbl_dim_produto")} AS p ON j.cod_material = p.cod_material

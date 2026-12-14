@@ -1,0 +1,44 @@
+# Arquivo: base_ia/agent_assets/metric_contracts/sell_out_cx9l.yaml
+#
+# O QUE FAZ: contrato do "sell-out em Cx9L" (o que o distribuidor vendeu para o mercado, reportado no MTrix).
+#
+# POR QUE (erro que isto evita): o MTrix reporta em GARRAFAS e o SAP em CAIXAS. Comparar os dois sem converter
+#   para Cx9L dá números sem sentido. Também há linhas do MTrix sem produto cadastrado (EAN desconhecido) que
+#   ficam na quarentena e não entram em nenhum total.
+#
+# EXEMPLO: Épsilon (MTX-512) vendeu 5.640 garrafas do Reservado Malbec em set/2026 -> 470,0 Cx9L.
+#
+# STATUS: PROPOSTO. Não implantado. O exemplo foi MEDIDO nos CSVs do case.
+
+id: sell_out_cx9l
+nome: "Sell-out em Cx9L"
+aliases: ["sell-out", "venda do distribuidor", "vendeu", "saída", "giro", "sell out", "venda ao mercado"]
+nota: sell-out-cx9l
+nota_calculo: conversao-cx9l
+status: validado
+
+fonte:
+  tabela: tbl_mart_mensal
+  coluna: sell_out_cx9l
+  tabela_detalhe: tbl_fct_sell_out_estoque
+  coluna_detalhe: cx9l_vendido
+unidade: "Cx9L (caixa de 9 litros)"
+formula: "qtd_vendida_garrafas x volume_ml / 9000"
+grao_da_linha: "mês x distribuidor x produto"
+
+agregacao:
+  entre_distribuidores_e_produtos: SUM
+  entre_meses: SUM
+
+regras_de_resposta:
+  - "Último mês reportado no MTrix: setembro/2026. Outubro/2026 não tem sell-out."
+  - "Distribuidor que não reportou um mês fica sem valor (nulo), não zero. Avisar quando faltar mês (ex.: MTX-521 sem agosto/2026)."
+  - "Linhas com EAN sem cadastro (7 linhas do MTX-500, 3.912 garrafas) ficam na quarentena e não entram no total."
+  - "O código MTX-599 (30 linhas, 10.734 garrafas) não tem de-para: entra como NÃO MAPEADO, nunca na regional."
+
+exemplo_medido:
+  distribuidor: "Épsilon Vinhos do Sul (MTX-512)"
+  produto: "MAT3055 Reservado Malbec 750 ml"
+  mes: "2026-09"
+  garrafas: 5640
+  cx9l: 470.0

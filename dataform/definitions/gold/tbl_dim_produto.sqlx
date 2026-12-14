@@ -1,0 +1,39 @@
+-- Arquivo: definitions/gold/tbl_dim_produto.sqlx
+--
+-- O QUE FAZ: cadastro final de produtos, com a conta do Cx9L já pronta em duas colunas:
+-- cx9l_por_garrafa e cx9l_por_caixa.
+-- GRÃO: um produto (material)  =>  chave cod_material.
+--
+-- POR QUE (erro encontrado): o sell-in vem em CAIXAS e o sell-out em GARRAFAS, e há caixas de 6 e de 12 garrafas e
+-- até garrafa de 375 ml. Somar "caixas" de produtos diferentes mistura grandezas. A régua comum é o Cx9L
+-- (9 litros = 9.000 ml). Se cada consulta fizesse a conta, cada uma poderia errar de um jeito; calculando UMA vez
+-- aqui, a regra mora num lugar só (se mudar, muda em todo lugar). Este arquivo também depende das correções do
+-- staging: sem as 12 garrafas do MAT3187, o cx9l_por_caixa dele ficaria vazio e 16.530 caixas ficariam sem volume.
+--
+-- EXEMPLO: MAT3121 (Diablo Rosé, caixa de 6 garrafas de 750 ml): cx9l_por_caixa = 6 x 750 / 9.000 = 0,5.
+-- Então as 61 caixas da nota 900991 valem 61 x 0,5 = 30,5 Cx9L. Já o MAT3099 (garrafa de 375 ml, caixa de 12) também
+-- dá 12 x 375 / 9.000 = 0,5 por caixa.
+config {
+  type: "table",
+  schema: "vct_analytics",
+  assertions: {
+    uniqueKey: ["cod_material"],
+    nonNull: ["cod_material", "ean", "marca", "cx9l_por_garrafa", "cx9l_por_caixa", "data_ingestao", "data_processamento"],
+    rowConditions: ["cx9l_por_garrafa > 0 AND cx9l_por_caixa > 0"]  // o coeficiente nunca pode ser zero nem negativo
+  }
+}
+
+SELECT
+  cod_material,
+  ean,
+  descricao,
+  marca,
+  cepa,
+  garrafas_por_caixa,
+  garrafas_por_caixa_origem,  -- 'cadastro' ou 'descricao_CX' (mostra se houve correção)
+  volume_ml,
+  volume_ml / 9000.0 AS cx9l_por_garrafa,                    -- usado no sell-out (vem em garrafas)
+  garrafas_por_caixa * volume_ml / 9000.0 AS cx9l_por_caixa, -- usado no sell-in (vem em caixas). 9000.0 com ".0" evita divisão de inteiros
+  data_ingestao,                                             -- vem do staging
+  CURRENT_TIMESTAMP() AS data_processamento                  -- quando ESTA tabela foi gerada
+FROM ${ref("stg_produtos")}

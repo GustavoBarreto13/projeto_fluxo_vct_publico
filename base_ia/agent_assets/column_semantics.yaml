@@ -1,0 +1,127 @@
+# Arquivo: base_ia/agent_assets/column_semantics.yaml
+#
+# O QUE FAZ: descreve, coluna por coluna, o PAPEL (chave, dimensão, medida, data), a UNIDADE e a FORMA DE
+#   SOMAR de cada coluna das tabelas permitidas. O assistente lê este arquivo antes de montar qualquer conta.
+#
+# POR QUE: quem adivinha a forma de somar erra. Estoque é uma "foto" do fim do mês: somar julho + agosto +
+#   setembro conta o mesmo vinho três vezes. Venda, ao contrário, é fluxo e se soma. Aqui isso fica escrito
+#   uma vez, em código que o assistente obedece, em vez de depender da boa vontade do texto.
+#
+# EXEMPLO: estoque_cx9l tem agregacao ULTIMO_MES. Pergunta "estoque do 3º trimestre" -> o assistente usa só
+#   setembro (último mês do período) e nunca a soma de jul + ago + set.
+#
+# REGRA: toda coluna com papel 'medida' tem 'nota_slug' = a nota de cálculo (notes/calculos/) que explica a métrica.
+#   O dicionário de cada tabela aponta para essa mesma nota. Sem nota, a coluna não entra.
+#
+# VOCABULÁRIO FECHADO
+#   papel:      chave | dimensao | medida | data | atributo | controle
+#   agregacao:  SUM            = soma em qualquer período (fluxo: venda, compra, valor)
+#               ULTIMO_MES     = soma só entre distribuidores/produtos DENTRO de um mês; entre meses vale o último
+#               NAO_AGREGAR    = nunca somar nem tirar média (coeficientes, chaves, datas)
+#               CONTAR_DISTINTO = contar valores diferentes
+#
+# STATUS: PROPOSTO. Comentários em YAML começam com "#".
+
+versao: 1
+
+tabelas:
+
+  # =============================================================================================
+  tbl_mart_mensal:
+    grao: "mes_referencia + distribuidor_sk + cod_material"
+    colunas:
+      mes_referencia:   {papel: data,      unidade: "primeiro dia do mês", agregacao: NAO_AGREGAR, nota: "Partição da tabela. Sempre filtrar."}
+      ano_mes:          {papel: dimensao,  unidade: "texto AAAA-MM",        agregacao: NAO_AGREGAR}
+      ano:              {papel: dimensao,  unidade: "ano",                  agregacao: NAO_AGREGAR}
+      mes:              {papel: dimensao,  unidade: "mês 1-12",             agregacao: NAO_AGREGAR}
+      is_periodo_comparavel: {papel: atributo, unidade: "verdadeiro/falso", agregacao: NAO_AGREGAR, nota: "Verdadeiro de janeiro a setembro. Usado em 2026 x 2025."}
+      is_mes_parcial:   {papel: atributo,  unidade: "verdadeiro/falso",     agregacao: NAO_AGREGAR, nota: "Verdadeiro em outubro/2026 (SAP vai só até 15/10)."}
+      distribuidor_sk:  {papel: chave,     unidade: "número",               agregacao: NAO_AGREGAR, nota: "0 = NÃO MAPEADO."}
+      cod_cliente_sap:  {papel: atributo,  unidade: "código SAP",           agregacao: NAO_AGREGAR}
+      nome_distribuidor: {papel: dimensao, unidade: "texto",                agregacao: CONTAR_DISTINTO, valores: "valores_categoricos.json"}
+      regional:         {papel: dimensao,  unidade: "texto",                agregacao: CONTAR_DISTINTO, valores: "valores_categoricos.json"}
+      is_nao_mapeado:   {papel: atributo,  unidade: "verdadeiro/falso",     agregacao: NAO_AGREGAR}
+      cod_material:     {papel: chave,     unidade: "código SAP do produto", agregacao: NAO_AGREGAR}
+      marca:            {papel: dimensao,  unidade: "texto",                agregacao: CONTAR_DISTINTO, valores: "valores_categoricos.json"}
+      cepa:             {papel: dimensao,  unidade: "texto",                agregacao: CONTAR_DISTINTO}
+      sell_in_caixas:   {papel: medida, nota_slug: sell-in-caixas,    unidade: "caixas",   agregacao: SUM, nota: "Devolução entra negativa."}
+      sell_in_cx9l:     {papel: medida, nota_slug: sell-in-cx9l,    unidade: "Cx9L",     agregacao: SUM, contrato: sell_in_cx9l}
+      sell_in_valor_brl: {papel: medida, nota_slug: valor-liquido,   unidade: "R$",       agregacao: SUM, contrato: sell_in_valor_brl}
+      sell_out_garrafas: {papel: medida, nota_slug: sell-out-garrafas,   unidade: "garrafas", agregacao: SUM}
+      sell_out_cx9l:    {papel: medida, nota_slug: sell-out-cx9l,    unidade: "Cx9L",     agregacao: SUM, contrato: sell_out_cx9l}
+      estoque_cx9l:     {papel: medida, nota_slug: estoque-cx9l,    unidade: "Cx9L",     agregacao: ULTIMO_MES, contrato: estoque_cx9l}
+      data_ingestao:    {papel: controle,  unidade: "data e hora", agregacao: NAO_AGREGAR}
+      data_processamento: {papel: controle, unidade: "data e hora", agregacao: NAO_AGREGAR}
+
+  # =============================================================================================
+  tbl_fct_sell_in:
+    grao: "num_nf + item_nf"
+    colunas:
+      num_nf:           {papel: chave,     unidade: "texto",  agregacao: CONTAR_DISTINTO}
+      item_nf:          {papel: chave,     unidade: "número", agregacao: NAO_AGREGAR}
+      data_faturamento: {papel: data,      unidade: "dia",    agregacao: NAO_AGREGAR}
+      mes_referencia:   {papel: data,      unidade: "primeiro dia do mês", agregacao: NAO_AGREGAR, nota: "Partição. Sempre filtrar."}
+      distribuidor_sk:  {papel: chave,     unidade: "número", agregacao: NAO_AGREGAR, nota: "0 = NÃO MAPEADO (cliente sem cadastro)."}
+      cod_cliente_sap:  {papel: atributo,  unidade: "código SAP", agregacao: NAO_AGREGAR}
+      cod_material:     {papel: chave,     unidade: "código SAP do produto", agregacao: NAO_AGREGAR}
+      tipo_doc:         {papel: dimensao,  unidade: "VENDA ou DEVOLUCAO", agregacao: NAO_AGREGAR}
+      is_devolucao:     {papel: atributo,  unidade: "verdadeiro/falso", agregacao: NAO_AGREGAR}
+      qtd_caixas:       {papel: medida, nota_slug: sell-in-caixas,    unidade: "caixas", agregacao: SUM, nota: "Negativa na devolução."}
+      valor_liquido_brl: {papel: medida, nota_slug: valor-liquido,   unidade: "R$",     agregacao: SUM, contrato: sell_in_valor_brl, nota: "Negativo na devolução."}
+      cx9l:             {papel: medida, nota_slug: sell-in-cx9l,    unidade: "Cx9L",   agregacao: SUM, contrato: sell_in_cx9l, nota: "caixas x garrafas por caixa x ml / 9000."}
+      data_ingestao:    {papel: controle,  unidade: "data e hora", agregacao: NAO_AGREGAR}
+      data_processamento: {papel: controle, unidade: "data e hora", agregacao: NAO_AGREGAR}
+
+  # =============================================================================================
+  tbl_fct_sell_out_estoque:
+    grao: "ano_mes + cod_distribuidor_mtrix + cod_material"
+    colunas:
+      ano_mes:          {papel: dimensao,  unidade: "texto AAAA-MM", agregacao: NAO_AGREGAR}
+      mes_referencia:   {papel: data,      unidade: "primeiro dia do mês", agregacao: NAO_AGREGAR, nota: "Partição. Sempre filtrar."}
+      distribuidor_sk:  {papel: chave,     unidade: "número", agregacao: NAO_AGREGAR, nota: "0 = NÃO MAPEADO (código MTrix sem de-para)."}
+      cod_distribuidor_mtrix: {papel: atributo, unidade: "código MTrix", agregacao: NAO_AGREGAR}
+      ean:              {papel: atributo,  unidade: "código de barras", agregacao: NAO_AGREGAR}
+      cod_material:     {papel: chave,     unidade: "código SAP do produto", agregacao: NAO_AGREGAR}
+      qtd_vendida_garrafas:   {papel: medida, nota_slug: sell-out-garrafas, unidade: "garrafas", agregacao: SUM}
+      estoque_final_garrafas: {papel: medida, nota_slug: estoque-garrafas, unidade: "garrafas", agregacao: ULTIMO_MES, contrato: estoque_cx9l}
+      cx9l_vendido:     {papel: medida, nota_slug: sell-out-cx9l,    unidade: "Cx9L", agregacao: SUM, contrato: sell_out_cx9l}
+      cx9l_estoque:     {papel: medida, nota_slug: estoque-cx9l,    unidade: "Cx9L", agregacao: ULTIMO_MES, contrato: estoque_cx9l}
+      data_ingestao:    {papel: controle,  unidade: "data e hora", agregacao: NAO_AGREGAR}
+      data_processamento: {papel: controle, unidade: "data e hora", agregacao: NAO_AGREGAR}
+
+  # =============================================================================================
+  tbl_dim_distribuidor:
+    grao: "distribuidor_sk"
+    colunas:
+      distribuidor_sk:  {papel: chave,     unidade: "número", agregacao: NAO_AGREGAR, nota: "Chave criada pelo projeto. 0 = NÃO MAPEADO."}
+      cod_cliente_sap:  {papel: atributo,  unidade: "código SAP", agregacao: NAO_AGREGAR}
+      cod_distribuidor_mtrix: {papel: atributo, unidade: "código MTrix", agregacao: NAO_AGREGAR}
+      nome_distribuidor: {papel: dimensao, unidade: "texto", agregacao: CONTAR_DISTINTO, valores: "valores_categoricos.json"}
+      regional:         {papel: dimensao,  unidade: "texto", agregacao: CONTAR_DISTINTO, valores: "valores_categoricos.json"}
+      canal:            {papel: dimensao,  unidade: "texto", agregacao: CONTAR_DISTINTO}
+      is_nao_mapeado:   {papel: atributo,  unidade: "verdadeiro/falso", agregacao: NAO_AGREGAR}
+
+  # =============================================================================================
+  tbl_dim_produto:
+    grao: "cod_material"
+    colunas:
+      cod_material:     {papel: chave,     unidade: "código SAP do produto", agregacao: NAO_AGREGAR}
+      ean:              {papel: atributo,  unidade: "código de barras", agregacao: NAO_AGREGAR}
+      descricao:        {papel: dimensao,  unidade: "texto", agregacao: NAO_AGREGAR}
+      marca:            {papel: dimensao,  unidade: "texto", agregacao: CONTAR_DISTINTO, valores: "valores_categoricos.json"}
+      cepa:             {papel: dimensao,  unidade: "texto", agregacao: CONTAR_DISTINTO}
+      garrafas_por_caixa: {papel: atributo, unidade: "garrafas", agregacao: NAO_AGREGAR}
+      garrafas_por_caixa_origem: {papel: atributo, unidade: "cadastro | descricao_CX | ausente", agregacao: NAO_AGREGAR}
+      volume_ml:        {papel: atributo,  unidade: "mililitros", agregacao: NAO_AGREGAR}
+      cx9l_por_garrafa: {papel: atributo,  unidade: "Cx9L por garrafa", agregacao: NAO_AGREGAR, nota: "volume_ml / 9000."}
+      cx9l_por_caixa:   {papel: atributo,  unidade: "Cx9L por caixa",   agregacao: NAO_AGREGAR, nota: "garrafas_por_caixa x volume_ml / 9000."}
+
+  # =============================================================================================
+  tbl_dim_calendario:
+    grao: "data"
+    colunas:
+      data:             {papel: data,      unidade: "dia", agregacao: NAO_AGREGAR}
+      ano_mes:          {papel: dimensao,  unidade: "texto AAAA-MM", agregacao: NAO_AGREGAR}
+      dias_no_mes:      {papel: atributo,  unidade: "dias", agregacao: NAO_AGREGAR, nota: "Usado no DOH."}
+      is_periodo_comparavel: {papel: atributo, unidade: "verdadeiro/falso", agregacao: NAO_AGREGAR}
+      is_mes_parcial:   {papel: atributo,  unidade: "verdadeiro/falso", agregacao: NAO_AGREGAR}

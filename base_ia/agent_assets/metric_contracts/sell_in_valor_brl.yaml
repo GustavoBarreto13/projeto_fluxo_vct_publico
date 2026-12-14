@@ -1,0 +1,42 @@
+# Arquivo: base_ia/agent_assets/metric_contracts/sell_in_valor_brl.yaml
+#
+# O QUE FAZ: contrato do "valor líquido faturado em reais" (sell-in em R$).
+#
+# POR QUE (erro que isto evita): valor em reais não pode ser somado com valor de outro período sem informar
+#   o mês, e a devolução vem negativa. Também não se calcula "preço médio" tirando a média da coluna; o certo é
+#   valor total dividido pelo volume total.
+#
+# EXEMPLO: regional Sul em setembro/2026 -> R$ 2.034.262,90 para 6.131,0 Cx9L (R$ 331,8 por Cx9L, valor / volume).
+#
+# STATUS: PROPOSTO. Não implantado. O número do exemplo foi MEDIDO nos CSVs do case.
+
+id: sell_in_valor_brl
+nome: "Valor líquido faturado (R$)"
+aliases: ["valor", "faturamento", "receita", "R$", "valor líquido", "net sales", "revenue"]
+nota: valor-liquido
+status: tem_todo     # A CONFIRMAR: o que 'líquido' inclui (ver TODO.md N-02)
+
+fonte:
+  tabela: tbl_mart_mensal
+  coluna: sell_in_valor_brl
+  tabela_detalhe: tbl_fct_sell_in
+  coluna_detalhe: valor_liquido_brl
+unidade: "reais (R$)"
+grao_da_linha: "mês x distribuidor x produto (no mart); nota fiscal x item (no detalhe)"
+
+agregacao:
+  entre_distribuidores_e_produtos: SUM
+  entre_meses: SUM
+  devolucao: "ENTRA na soma, com sinal negativo"
+  media: "NUNCA a média da coluna. Preço por Cx9L = SUM(valor) / SUM(cx9l)"
+
+regras_de_resposta:
+  - "Sempre informar 'R$' e o período."
+  - "Usar o termo 'valor líquido' como vem do SAP. O que o SAP inclui ou exclui nesse 'líquido' (impostos, descontos) é A CONFIRMAR; não detalhar."
+  - "Outubro/2026 é parcial (SAP até 15/10)."
+
+exemplo_medido:
+  regional: Sul
+  mes: "2026-09"
+  valor_brl: 2034262.90
+  cx9l: 6131.0
